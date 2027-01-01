@@ -37,7 +37,10 @@ key cannot update an existing installation.
 
 The local variant keeps the earlier Square Fix ID. Its application label is Square HW in all locales.
 Use the [full build](DEVELOPMENT.md#building) for native development and releases.
-That configuration uses the original package name `dev.lelonio.square`, so it cannot update a side-by-side install.
+Square HW releases use `dev.lelonio.square.hw` and developer builds use
+`dev.lelonio.square.hw.dev`. These install separately from the original Square
+and the local Square Fix variant. Log in separately and keep the older app
+installed if it contains data you need. See [signing](DEVELOPMENT.md#signing-a-release-build).
 Before distributing APKs, follow the [release source checklist](../THIRD_PARTY.md#release-checklist).
 
 ## Check the changes

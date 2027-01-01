@@ -3,8 +3,6 @@ name: Square HW release
 on:
   push:
     tags: ['v*']
-    branches: ['build/hw-signing-and-native-verification']
-    paths: ['.github/workflows/release.yml', 'app/build.gradle.kts']
   workflow_dispatch:
 
 permissions:

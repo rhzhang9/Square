@@ -74,22 +74,54 @@ Use the [side-by-side guide](square-fix.md) to test Kotlin-only changes locally.
 
 ## Signing a release build
 
-The release build is signed with a real key when `keystore.properties` exists
-beside the project, and with the debug key otherwise. The file and the keystore
-are both ignored by git and must stay that way.
+The Square HW release ID is `dev.lelonio.square.hw`. The public signing
+certificate fingerprint (SHA-256, hexadecimal) is
 
-```bash
-keytool -genkey -v -keystore square-release.jks -keyalg RSA \
-        -keysize 2048 -validity 10000 -alias square
+```text
+c6198e53f1ad78c29ba719a3939128ecebeadcb7749818d3a9fbf82bff5b982b
 ```
 
-```properties
-# keystore.properties, never commit this
-storeFile=square-release.jks
-storePassword=…
-keyAlias=square
-keyPassword=…
+Check a downloaded APK with Android SDK Build Tools.
+
+```sh
+apksigner verify --print-certs square-hw-2.14.1-arm64-v8a.apk
 ```
+
+Compare the complete **Signer #1 certificate SHA-256 digest** with the value
+above. Keep the previous installation and its data if Android reports a
+different certificate or application ID.
+
+### Release workflow
+
+The [workflow](../.github/workflows/release.yml) compiles unsigned APKs.
+A fresh job without a source checkout checks their package, label, version,
+ABI and alignment. Only the signing step receives key material. It signs
+each APK and compares its verified certificate with the repository variable
+`SQUARE_HW_CERT_SHA256`. Draft publication runs in a separate job.
+
+The `square-hw-release` environment is restricted to `dev/square-fix` and
+version tags matching `v*`. Its four secrets are `SIGNING_KEYSTORE_BASE64`
+(the PKCS12 file, Base64 encoded), `SIGNING_KEY_ALIAS`, `SIGNING_STORE_PASSWORD`
+and `SIGNING_KEY_PASSWORD`. Keep a separate encrypted recovery copy under the
+owner's control. GitHub does not provide a way to read a stored secret back.
+
+Select `dev/square-fix` when manually running the workflow. Manual builds
+produce an artifact and its source bundle. A matching version tag on a
+reviewed release commit creates a draft for [review](../THIRD_PARTY.md#release-checklist).
+The original project's `master` branch is retained for syncing upstream.
+
+### Local builds
+
+```sh
+./gradlew :app:assembleRelease -Psquare.allAbis=true
+```
+
+With no local keystore configuration this produces unsigned packages.
+Keep private keys outside the checkout. If you need a separately signed
+local build, Gradle accepts an ignored `keystore.properties` containing
+`storeFile`, `storePassword`, `keyAlias` and `keyPassword`. For testing,
+use the debug-signed developer build or the [side-by-side variant](square-fix.md).
+Those builds have separate app data and do not use the release key.
 
 ## Notes for anyone reading the code
 

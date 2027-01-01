@@ -33,12 +33,44 @@ six regions described in the [upstream change record](../soloist/README.md#glibc
 | `libsqld.so` | 201,344 | 4 | 1 | 0 |
 | `libsqc.so` | 1,716,616 | 28 | 5 | 0 |
 
-This comparison establishes the extent of the binary differences. Neither
-file was rebuilt from source. The archive below contains Debian's source
-inputs only. Before describing a release as having
-complete corresponding source, obtain and verify the complete changes and
-build instructions for both modified files and provide them with the sources
-for the specific Square revision being distributed.
+## Rebuild the two modified libraries
+
+The [native arm64 build](https://github.com/rhzhang9/Square/actions/runs/53188811921)
+compiled Debian glibc 2.41-12+deb13u5 from the verified source archives.
+Both stripped ELF files matched Debian's SHA-256 digests before any
+Square changes. The verifier then applied the [six recorded changes](../scripts/glibc-changes.json)
+in memory and compared every byte with the repository copies. Both files
+matched. The records capture the preimages and postimages of the changes
+inherited from Square 2.14.1. This check covers the two libraries only.
+
+| Library | SHA-256 after Debian packaging | SHA-256 after the recorded changes |
+| --- | --- | --- |
+| Loader | `8839358cf3489b3399256c8ad6daff5147e61023cc3dd584966dfb3eb1928035` | `97a18c8e2e08769a40107c2457a2d608e590d1de579df89ba2e311df9bb90b1f` |
+| libc | `8ca3645e66bacafe8f1f0d3a1919ec2b1f3931ec99015beec432a88ec5a4704e` | `c56d90fb403146ec0a7302572fbc8a0f187f31ea5db1245803b458f4974cab26` |
+
+Run on a native arm64 Linux machine with Bash, Python 3.9+ and Docker.
+Choose a fresh directory. The [build script](../scripts/rebuild-glibc.sh)
+mounts the verified Debian sources read-only. The container has no access
+to the repository copies used for comparison.
+
+```sh
+bash scripts/rebuild-glibc.sh ../glibc-rebuild
+python3 scripts/check-glibc-build.py ../glibc-rebuild/output
+```
+
+The [Debian build record](https://buildinfos.debian.net/buildinfo-pool/g/glibc/glibc_2.41-12+deb13u5_arm64.buildinfo)
+has SHA-256 `2c9e2a01b57c08cf84fafb83f5dac923e5fa2f6dd9b3872527209b04363c0fae`.
+The script uses its [260 package versions](../scripts/glibc-build-deps.txt),
+the Debian snapshot dated 2026-11-14, the original build path and
+`SOURCE_DATE_EPOCH=1791654999`. It runs the Debian `binaryinst_libc6`
+target and checks the packaged, stripped libraries. The snapshot retains
+archive signature checking. Its historical metadata has an expired validity
+window, so only that time check is disabled inside the disposable container.
+
+The [verification workflow](../.github/workflows/verify-glibc.yml) stores
+the package inventory, image digest, ELF reports and comparison JSON.
+The Git source archive includes both scripts, the dependency manifest and
+the recorded changes. Distribute this archive alongside the Debian originals.
 
 ## Download and verify
 
