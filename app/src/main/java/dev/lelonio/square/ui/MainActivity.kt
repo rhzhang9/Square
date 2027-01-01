@@ -23,6 +23,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import dev.lelonio.square.data.CatalogTrack
 import dev.lelonio.square.playback.PlaybackService
+import dev.lelonio.square.playback.RadioQueue
+import dev.lelonio.square.ui.QueueItems.toMediaItem
 
 /**
  * Owns the connection to the playback service; everything visual lives in
@@ -39,6 +41,7 @@ private const val ACTION_TOGGLE = "dev.lelonio.square.PIP_TOGGLE"
 class MainActivity : ComponentActivity() {
 
     private var controller by mutableStateOf<MediaController?>(null)
+    private var pendingRadioTap: (() -> Unit)? = null
 
     /**
      * Below Android 13 nothing applies the chosen language for us, so every
@@ -126,7 +129,12 @@ class MainActivity : ComponentActivity() {
             dev.lelonio.square.ui.theme.ChosenTheme {
                 SquareApp(
                     player = controller,
-                    onPlay = ::play,
+                    onPlay = { tracks, index, uri, ordered, label, position ->
+                        play(tracks, index, uri, ordered, label, position)
+                    },
+                    onPlayYouTubeRadio = { tracks, index, uri, label ->
+                        play(tracks, index, uri, uri != null, label, radio = true)
+                    },
                     onEnqueue = ::enqueue,
                     onEnqueueAll = ::enqueueAll,
                     openPlayer = openPlayer,
@@ -377,6 +385,7 @@ class MainActivity : ComponentActivity() {
                 val active = withTimeoutOrNull(8_000) { connected.await() }
                 if (active != null && active.isConnected) {
                     controller = active
+                    pendingRadioTap?.also { pendingRadioTap = null }?.invoke()
                     active.addListener(object : androidx.media3.common.Player.Listener {
                         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                             if (!inPictureInPicture) return
@@ -407,7 +416,10 @@ class MainActivity : ComponentActivity() {
                     .setOnDismissListener { retry.complete(false) }
                     .show()
                 try {
-                    if (!retry.await()) return
+                    if (!retry.await()) {
+                        pendingRadioTap = null
+                        return
+                    }
                 } finally {
                     dialog.dismiss()
                 }
@@ -417,6 +429,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        pendingRadioTap = null
         touchRefreshRate.reset()
         runCatching { unregisterReceiver(listenRequest) }
         super.onStop()
@@ -437,8 +450,22 @@ class MainActivity : ComponentActivity() {
          * track begins, then jumps.
          */
         positionMs: Long = 0L,
+        radio: Boolean = false,
     ) {
-        val player = controller ?: return
+        pendingRadioTap = null
+        val player = controller ?: run {
+            // A tap just after resuming can precede the service connection.
+            // Only the last tap during this foreground session is still relevant.
+            if (radio) {
+                val session = dev.lelonio.square.backend.youtube.SignedInStreams.sessionGeneration()
+                pendingRadioTap = {
+                    if (session == dev.lelonio.square.backend.youtube.SignedInStreams.sessionGeneration()) {
+                        play(tracks, index, contextUri, asContext, contextLabel, positionMs, radio)
+                    }
+                }
+            }
+            return
+        }
 
         // An episode picks up where the listener left it, from whichever list
         // it was tapped in; see EpisodeProgress.
@@ -514,7 +541,7 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
-        playHere(player, playable, start, positionMs, contextUri, asContext, contextLabel, tappedLocal)
+        playHere(player, playable, start, positionMs, contextUri, asContext, contextLabel, tappedLocal, radio)
     }
 
     private fun playHere(
@@ -526,14 +553,18 @@ class MainActivity : ComponentActivity() {
         asContext: Boolean,
         contextLabel: String,
         tappedLocal: Boolean,
+        radio: Boolean = false,
     ) {
         player.setMediaItems(
             // The phone's files out of a Spotify playlist are not that
             // playlist to the engine, which would load the context from
             // Spotify and play its tracks instead.
-            playable.map {
+            playable.mapIndexed { index, track ->
                 val spotifyContext = tappedLocal && contextUri?.startsWith("spotify:") == true
-                toMediaItem(it, contextUri.takeUnless { spotifyContext }, asContext && !spotifyContext, contextLabel)
+                toMediaItem(
+                    track, contextUri.takeUnless { spotifyContext }, asContext && !spotifyContext, contextLabel,
+                    radioRequest = if (radio && index == start) RadioQueue.nextRequest() else null,
+                )
             },
             start,
             positionMs,
@@ -583,13 +614,17 @@ class MainActivity : ComponentActivity() {
             player.play()
         }
     }
+}
 
-    private fun toMediaItem(
+/** Both initial selections and later radio entries use the same queue metadata. */
+internal object QueueItems {
+    fun toMediaItem(
         track: CatalogTrack,
         contextUri: String? = null,
         asContext: Boolean = false,
         contextLabel: String = "",
         playNext: Boolean = false,
+        radioRequest: Long? = null,
     ): MediaItem =
         MediaItem.Builder()
             // The media id carries the track's URI; PlayQueue refuses anything else.
@@ -628,6 +663,7 @@ class MainActivity : ComponentActivity() {
                     // channel between them that survives the session boundary.
                     .setExtras(
                         android.os.Bundle().apply {
+                            radioRequest?.let { putLong(RadioQueue.EXTRA_REQUEST, it) }
                             contextUri?.let { putString(EXTRA_CONTEXT_URI, it) }
                             putBoolean(EXTRA_CONTEXT_ORDERED, asContext)
                             if (contextLabel.isNotEmpty()) {

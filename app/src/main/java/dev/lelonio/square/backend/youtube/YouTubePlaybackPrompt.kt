@@ -66,7 +66,7 @@ private fun Context.openWatchLink(url: String): Boolean =
 /** The official site controls authentication and playback. No bridge, injected code or copied credentials. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun OfficialPlayerPage(mediaId: String, onClose: () -> Unit) {
+private fun OfficialPlayerPage(mediaId: String, onClose: () -> Unit) {
     var music by remember { mutableStateOf(true) }
     val url = watchPage(mediaId, music) ?: return
     val context = LocalContext.current

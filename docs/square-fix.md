@@ -57,7 +57,18 @@ Before distributing APKs, follow the [release source checklist](../THIRD_PARTY.m
 - If the catalogue returns no songs, compare the public YouTube Music home
   page on the same network. A confirmed area notice is shown for empty
   results and playback refusals. An ordinary empty search keeps its usual
-  message. Search again after connectivity returns.
+  message. Search again after connectivity returns. A YouTube result with
+  only artists or videos must leave the song category eligible for a retry.
+- Select a song from Home and immediately lock the screen. The playback
+  service should keep the shelf available while it looks up the station.
+  A manual queue edit, another selection or an account switch should
+  prevent a pending station result from replacing the new queue.
+- Switch networks at a fixed quality and reopen the stream. Neither the
+  current nor the upcoming item should reuse the previous network's URL.
+- Switch from a song to its music video. The video and its audio should
+  follow the same upload even when a standalone song address is cached.
+- Check that the song page and track menu have no web playback shortcut.
+  Login and the error-only fallback are independent of these shortcuts.
 
 ### Diagnose playback timing
 

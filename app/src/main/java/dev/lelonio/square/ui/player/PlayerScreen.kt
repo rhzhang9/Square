@@ -366,7 +366,6 @@ fun PlayerScreen(
     videoFileId: String? = null,
     /** Whether the listener has asked to watch rather than listen. */
     videoMode: Boolean = false,
-    onOpenWebPlayer: (() -> Unit)? = null,
     onToggleVideo: () -> Unit = {},
     reverb: Float,
     onSpeed: (Float) -> Unit,
@@ -1830,17 +1829,6 @@ fun PlayerScreen(
                                     speedLabel(state.speed),
                                     style = MaterialTheme.typography.labelLarge,
                                 )
-                            }
-                        }
-                        if (onOpenWebPlayer != null && !panelOpen && !sideways) {
-                            LiquidButton(
-                                onClick = onOpenWebPlayer,
-                                backdrop = upperBackdrop,
-                                contentHeight = 40.dp,
-                                contentPadding = 16.dp,
-                            ) {
-                                Icon(PhosphorIcons.Regular.YoutubeLogo, null, Modifier.size(20.dp))
-                                Text(stringResource(R.string.youtube_web_play), style = MaterialTheme.typography.labelLarge)
                             }
                         }
                         androidx.compose.animation.AnimatedVisibility(

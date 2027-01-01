@@ -648,6 +648,8 @@ fun SquareApp(
      * handed to Spotify as the context itself.
      */
     onPlay: (List<CatalogTrack>, Int, String?, Boolean, String, Long) -> Unit,
+    /** Play the selection now, then let the service fill its radio even if the UI goes away. */
+    onPlayYouTubeRadio: (List<CatalogTrack>, Int, String?, String) -> Unit,
     /** Appends one track to the end of the queue; see the swipe gesture on rows. */
     onEnqueue: (CatalogTrack) -> Unit,
     /** Appends multiple tracks to the end of the queue; used by Autoplay. */
@@ -1045,14 +1047,6 @@ fun SquareApp(
 
     /** The Google sign-in web view, opened from the settings. */
     var showYouTubeLogin by remember { mutableStateOf(false) }
-    var webTrack by remember { mutableStateOf<String?>(null) }
-    fun openWebPlayer(id: String) {
-        if (dev.lelonio.square.backend.youtube.watchPage(id) == null) return
-        player?.pause()
-        if (player?.playbackState == Player.STATE_BUFFERING) player.stop()
-        dev.lelonio.square.backend.youtube.YouTubePlaybackNotice.clear()
-        webTrack = id
-    }
 
     // The open track menu, if any. Held here because the menu is drawn above
     // everything the app puts over its screens.
@@ -2182,20 +2176,11 @@ fun SquareApp(
                                         seed.uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.TRACK_PREFIX) ||
                                             seed.uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.VIDEO_PREFIX)
                                         )
-                                    if (seed == null || !youtube || offlineNow || player == null) {
+                                    if (seed == null || !youtube || offlineNow || seed.isEpisode) {
                                         onPlay(tracks, index, null, false, trendingLabel, 0L)
                                     } else {
-                                        // Start on tap. The queue can arrive later, as in search.
-                                        onPlay(listOf(seed), 0, viewModel.stationFor(seed.uri), true, radioOf(seed.name), 0L)
-                                        scope.launch {
-                                            val radio = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
-                                                viewModel.radioFor(seed.uri)
-                                            }.orEmpty().filterNot { it.uri == seed.uri }
-                                            // Never start a second time or append to a newer selection.
-                                            if (player.mediaItemCount == 1 && player.currentMediaItem?.mediaId == seed.uri) {
-                                                onEnqueueAll(radio.ifEmpty { tracks.drop(index + 1) })
-                                            }
-                                        }
+                                        // The original shelf remains playable if the station is unavailable.
+                                        onPlayYouTubeRadio(tracks, index, viewModel.stationFor(seed.uri), radioOf(seed.name))
                                     }
                                 },
                                 onPickYouTubeChip = viewModel::selectYouTubeChip,
@@ -2370,7 +2355,10 @@ fun SquareApp(
                                 onPlayTrack = { tracks, index ->
                                     val chosen = tracks.getOrNull(index)
                                     chosen?.let(viewModel::recordSearchPlay)
-                                    if (chosen != null && !offlineNow && !chosen.isEpisode && viewModel.hasRadio(chosen.uri)) {
+                                    val radio = chosen != null && !offlineNow && !chosen.isEpisode && viewModel.hasRadio(chosen.uri)
+                                    if (chosen != null && radio && chosen.uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.URI_SCHEME)) {
+                                        onPlayYouTubeRadio(listOf(chosen), 0, null, searchLabel)
+                                    } else if (chosen != null && radio) {
                                         // The song, and then songs like it.
                                         //
                                         // The rest of the results are not a
@@ -3810,10 +3798,6 @@ fun SquareApp(
                                 positionMs = positionMs,
                                 videoFileId = videoFileId,
                                 videoMode = spotifyVideoOn,
-                                onOpenWebPlayer = playerState.mediaId?.takeIf {
-                                    backend == dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC &&
-                                        dev.lelonio.square.backend.youtube.watchPage(it) != null
-                                }?.let { id -> { openWebPlayer(id) } },
                                 onToggleVideo = {
                                     // Handed to the service, which swaps what
                                     // the session is playing: the video carries
@@ -4431,12 +4415,6 @@ fun SquareApp(
                             trackMenu = null
                             onPlay(listOf(menu.track), 0, null, false, "", 0L)
                         }
-                        if (dev.lelonio.square.backend.youtube.watchPage(menu.track.uri) != null) {
-                            TrackSheetAction(stringResource(R.string.youtube_web_play), PhosphorIcons.Regular.YoutubeLogo) {
-                                trackMenu = null
-                                openWebPlayer(menu.track.uri)
-                            }
-                        }
                         TrackSheetAction(stringResource(R.string.add_to_queue), PhosphorIcons.Regular.Queue) {
                             trackMenu = null
                             onEnqueue(menu.track)
@@ -4723,19 +4701,11 @@ fun SquareApp(
                 // page and half-covering it would be the wrong thing to do with
                 // a page someone is typing a password into.
                 if (backend == dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC && !showYouTubeLogin) {
-                    val webId = webTrack
-                    if (webId != null) {
-                        dev.lelonio.square.backend.youtube.OfficialPlayerPage(webId) { webTrack = null }
-                        LaunchedEffect(local.wantsPlay) {
-                            if (player?.playWhenReady == true) webTrack = null
-                        }
-                    } else {
-                        dev.lelonio.square.backend.youtube.YouTubePlaybackPrompt(
-                            mediaId = local.mediaId,
-                            wantsPlay = local.wantsPlay,
-                            trackTitle = local.title,
-                        )
-                    }
+                    dev.lelonio.square.backend.youtube.YouTubePlaybackPrompt(
+                        mediaId = local.mediaId,
+                        wantsPlay = local.wantsPlay,
+                        trackTitle = local.title,
+                    )
                 }
                 if (showYouTubeLogin) {
                     val account = remember(context) {
