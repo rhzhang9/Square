@@ -244,6 +244,9 @@ development on [Ko-fi](https://ko-fi.com/lelonio).
 Requirements, build steps, signing, the architecture and notes on the code are
 in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
+For the separate arm64 test app on this branch, see
+[Building Square Fix](docs/square-fix.md).
+
 ## Licence
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).
