@@ -1960,8 +1960,11 @@ fun SquareApp(
                 // are the tab bar and the mini player, and a fully open player
                 // covers both. Derived so it flips once at the end of the
                 // animation rather than recomposing on every frame of it.
-                val barsVisible by remember {
-                    derivedStateOf { expand.value < 0.999f }
+                // A sliding player covers the existing page directly. Keep its
+                // backdrop attached so opening and closing do not rebuild it.
+                val slidePlayer = dev.lelonio.square.ui.perf.DeviceTier.slidePlayer
+                val keepPageBackdrop by remember {
+                    derivedStateOf { slidePlayer || expand.value < 0.999f }
                 }
                 Box(
                     Modifier
@@ -1973,7 +1976,7 @@ fun SquareApp(
                         // again only when something in it does. See FrameRate.
                         .graphicsLayer {
                             compositingStrategy = if (
-                                dev.lelonio.square.ui.perf.DeviceTier.midRange &&
+                                !slidePlayer && dev.lelonio.square.ui.perf.DeviceTier.midRange &&
                                 dev.lelonio.square.ui.perf.FrameRate.cacheLayers &&
                                 expand.value > 0.001f && expand.value < 0.999f
                             ) {
@@ -1983,7 +1986,7 @@ fun SquareApp(
                             }
                         }
                         .then(
-                            if (barsVisible) Modifier.layerBackdrop(pageBackdrop)
+                            if (keepPageBackdrop) Modifier.layerBackdrop(pageBackdrop)
                             else Modifier,
                         )
                         ,
