@@ -1,6 +1,9 @@
 package dev.lelonio.square.backend.youtube
 
 import java.io.IOException
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 
 /**
@@ -40,8 +43,12 @@ internal class SignedStreamCache(private val clock: () -> Long) {
 
     private data class Entry(val issuedAt: Long, val url: String)
 
+    private class Pending(val key: Key, val issuedAt: Long) {
+        val result = CompletableFuture<String?>()
+    }
+
     private val entries = linkedMapOf<Key, Entry>()
-    private var next: Pair<Key, Entry>? = null
+    private var next: Pending? = null
     private var session = 0L
     private var resume: AudioResumeStore? = null
 
@@ -49,31 +56,62 @@ internal class SignedStreamCache(private val clock: () -> Long) {
     fun forPlayback(key: Key): String? = get(key) ?: resume?.restore(key, clock())
 
     /** Only one next item, held in memory. An unplayed suggestion never becomes the resume item. */
-    fun prepareNext(key: Key, metadata: () -> String) {
-        val startedIn = synchronized(this) {
-            if (get(key) != null) return
-            session
+    fun prepareNext(key: Key, metadata: () -> String): Boolean {
+        val pending = synchronized(this) {
+            val now = clock()
+            if (get(key) != null || next?.let { it.key == key && now - it.issuedAt < NEXT_TTL_MS } == true) {
+                return false
+            }
+            discardNext()
+            Pending(key, now).also { next = it }
         }
-        val entry = Entry(clock(), metadata())
-        synchronized(this) {
-            if (session == startedIn && get(key) == null) next = key to entry
+        try {
+            val url = metadata()
+            synchronized(this) {
+                if (next !== pending) return false
+                if (get(key) != null) {
+                    discardNext()
+                    return false
+                }
+                return pending.result.complete(url)
+            }
+        } finally {
+            synchronized(this) {
+                if (next === pending && !pending.result.isDone) discardNext()
+            }
         }
     }
 
     fun takeNext(key: Key, checkReady: (String, Long) -> Unit): String? {
-        val (startedIn, entry) = synchronized(this) {
-            val value = next?.takeIf { it.first == key }?.second ?: return null
-            next = null
-            if (clock() - value.issuedAt >= 10 * 60_000L) return null
-            session to value
+        val pending = synchronized(this) { next?.takeIf { it.key == key } } ?: return null
+        try {
+            // A quick skip may arrive partway through preparation. Bound the wait
+            // and leave the cache unlocked so a session change can cancel it.
+            val url = try {
+                pending.result.get(JOIN_MS, TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                null
+            } ?: return null
+            synchronized(this) {
+                if (next !== pending || clock() - pending.issuedAt >= NEXT_TTL_MS) return null
+            }
+            // Only the foreground request may check the resource.
+            checkReady(url, pending.issuedAt)
+            synchronized(this) {
+                if (next !== pending) return null
+                remember(key, Entry(pending.issuedAt, url), true)
+            }
+            return url
+        } finally {
+            synchronized(this) {
+                if (next === pending) discardNext()
+            }
         }
-        // Only the foreground request may check the resource.
-        checkReady(entry.url, entry.issuedAt)
-        synchronized(this) {
-            if (session != startedIn) return null
-            remember(key, entry, true)
-        }
-        return entry.url
+    }
+
+    private fun discardNext() {
+        next?.result?.complete(null)
+        next = null
     }
 
     private fun remember(key: Key, entry: Entry, persist: Boolean) {
@@ -106,7 +144,7 @@ internal class SignedStreamCache(private val clock: () -> Long) {
 
     @Synchronized
     fun forget(id: String) {
-        if (next?.first?.id == id) next = null
+        if (next?.key?.id == id) discardNext()
         entries.keys.removeAll { it.id == id }
         resume?.clear(id)
     }
@@ -114,13 +152,15 @@ internal class SignedStreamCache(private val clock: () -> Long) {
     @Synchronized
     fun changeSession(store: AudioResumeStore? = null) {
         session++
-        next = null
+        discardNext()
         entries.clear()
         resume?.clear()
         resume = store
     }
 
     private companion object {
+        const val JOIN_MS = 1_500L
+        const val NEXT_TTL_MS = 10 * 60_000L
         const val URL_TTL_MS = 60 * 60 * 1000L
     }
 }

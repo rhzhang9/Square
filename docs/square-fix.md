@@ -82,6 +82,12 @@ in memory until selected, replaced or expired. This step makes no request
 to the media URL. A long pause, a different quality, or a selection outside
 the prepared queue may still require a full lookup.
 
+If a skip arrives while the same item is being prepared, the foreground
+request can wait up to 1.5 seconds for that result before falling back to
+the normal lookup. This limit only covers joining the background work.
+Playback still waits for the service to accept the address. Cancelling a
+load during a skip keeps the existing runtime available for the next item.
+
 On older Huawei devices the player slides as one layer. For a repeatable
 UI comparison, start paused on the same screen, reset the package's frame
 statistics, open and collapse the player three times and inspect
@@ -96,8 +102,9 @@ adb -d logcat -v time SquareSession:I SquareYT:I SquareYTSignedIn:I '*:S'
 
 `SquareSession` reports controller connections and retries. `SquareYT`
 reports URL resolution time and whether the read starts at a nonzero offset.
-`route=cache` means the current session reused a signed address. An in-buffer
-seek may need no new address at all. For a fresh signed address, the script,
+`route=cache` means the current session reused a signed address.
+`Next item metadata reused` identifies a hit on the upcoming item specifically.
+An in-buffer seek may need no new address at all. For a fresh signed address, the script,
 player request, resolution and readiness timings are in milliseconds. The
 buffering-to-ready interval also includes the first media read and decoder
 startup. Keep device logs private and redact identifiers before sharing.

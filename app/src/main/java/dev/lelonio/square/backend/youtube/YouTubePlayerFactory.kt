@@ -439,7 +439,13 @@ private class YouTubeStreamResolver(
         if (!SongCounterparts.wanted(id)) SignedInStreams.prepareNext(context, id, wantsLowRate())
     }
 
-    override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
+    override fun resolveDataSpec(dataSpec: DataSpec): DataSpec = try {
+        resolve(dataSpec)
+    } catch (cancelled: InterruptedException) {
+        throw java.io.InterruptedIOException("Playback request cancelled").apply { initCause(cancelled) }
+    }
+
+    private fun resolve(dataSpec: DataSpec): DataSpec {
         val uri = dataSpec.uri.toString()
         if (!uri.startsWith(YouTubeBackend.TRACK_PREFIX) && !uri.startsWith(YouTubeBackend.VIDEO_PREFIX)) {
             return dataSpec
@@ -477,10 +483,17 @@ private class YouTubeStreamResolver(
             anonymous = { resolveAnonymously(base, songId, part, video, lowRate) },
             areaUnavailable = YouTubeAvailability::checkBlocking,
             account = {
+                // Preparation can start while the anonymous request is in flight.
+                SignedInStreams.cached(songId, kind, lowRate)?.let {
+                    route = "cache"
+                    return@resolvePlaybackUrl it
+                }
                 route = "account"
                 android.util.Log.i("SquareYT", "anonymous fallback afterMs=${android.os.SystemClock.elapsedRealtime() - started}")
                 try {
                     SignedInStreams.url(context, songId, kind, lowRate, remember = part == null && !video)
+                } catch (cancelled: InterruptedException) {
+                    throw cancelled
                 } catch (refused: SignedInStreams.SignInRequired) {
                     throw refused
                 } catch (unavailable: YouTubeAvailability.Unavailable) {

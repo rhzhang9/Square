@@ -2,6 +2,9 @@ package dev.lelonio.square.backend.youtube
 
 import java.io.IOException
 import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -140,6 +143,69 @@ class PlaybackResolutionTest {
         })
         assertEquals("next", cache.forPlayback(audio))
         assertNull(cache.takeNext(audio) { _, _ -> error("consumed") })
+    }
+
+    @Test
+    fun quickSkipSharesPendingMetadataWithNoDuplicateLookup() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val preparation = FutureTask {
+            cache.prepareNext(audio) {
+                started.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                "next"
+            }
+        }
+        Thread(preparation).start()
+        try {
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            assertFalse(cache.prepareNext(audio) { error("duplicate request") })
+            assertNull(cache.takeNext(audio.copy(lowRate = true)) { _, _ -> error("wrong quality") })
+            val playback = FutureTask {
+                cache.takeNext(audio) { url, _ -> assertEquals("next", url) }
+            }
+            Thread(playback).start()
+            assertThrows(java.util.concurrent.TimeoutException::class.java) {
+                playback.get(50, TimeUnit.MILLISECONDS)
+            }
+            release.countDown()
+            assertTrue(preparation.get(5, TimeUnit.SECONDS))
+            assertEquals("next", playback.get(5, TimeUnit.SECONDS))
+            assertEquals("next", cache.forPlayback(audio))
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun supersededPreparationAndEvictedReadinessChecksCannotRestoreOldUrls() {
+        val other = audio.copy(id = "new")
+        assertFalse(cache.prepareNext(audio) {
+            assertTrue(cache.prepareNext(other) { "new" })
+            "late"
+        })
+        assertNull(cache.takeNext(audio) { _, _ -> error("superseded") })
+        assertNull(cache.takeNext(other) { _, _ -> cache.forget(other.id) })
+        assertNull(cache.forPlayback(other))
+        assertFalse(cache.prepareNext(audio) {
+            cache.changeSession()
+            "previous session"
+        })
+        assertNull(cache.takeNext(audio) { _, _ -> error("previous session") })
+    }
+
+    @Test
+    fun failedAndInterruptedPreparationLeaveNoStaleCandidate() {
+        assertThrows(IOException::class.java) {
+            cache.prepareNext(audio) { throw IOException("offline") }
+        }
+        assertNull(cache.takeNext(audio) { _, _ -> error("failed") })
+        assertTrue(cache.prepareNext(audio) { "first" })
+        assertThrows(InterruptedException::class.java) {
+            cache.takeNext(audio) { _, _ -> throw InterruptedException() }
+        }
+        assertNull(cache.forPlayback(audio))
+        assertTrue(cache.prepareNext(audio) { "retry" })
     }
 
     @Test

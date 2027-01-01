@@ -83,10 +83,10 @@ object SignedInStreams {
     /** Only metadata. No readiness probe, media connection or persistent write here. */
     internal fun prepareNext(context: android.content.Context, videoId: String, lowRate: Boolean) {
         if (!available) return
-        urls.prepareNext(SignedStreamCache.Key(videoId, Kind.AUDIO, lowRate)) {
+        val prepared = urls.prepareNext(SignedStreamCache.Key(videoId, Kind.AUDIO, lowRate)) {
             loadUrl(context, videoId, Kind.AUDIO, lowRate, metadataOnly = true)
         }
-        android.util.Log.i(TAG, "Next item metadata prepared")
+        if (prepared) android.util.Log.i(TAG, "Next item metadata prepared")
     }
 
     /** The URL of [kind] for [videoId], as the signed-in account; blocking. */
@@ -141,6 +141,9 @@ object SignedInStreams {
         } ?: error("no ${kind.name.lowercase()} stream for $videoId signed in")
         val url = try {
             urlOf(context, script, chosen)
+        } catch (cancelled: InterruptedException) {
+            // Media3 interrupted the caller on a skip. The runtime is still usable.
+            throw cancelled
         } catch (failure: Exception) {
             // A fresh engine next time: one that failed may be in any state.
             PlayerChallenges.reset()
@@ -169,7 +172,10 @@ object SignedInStreams {
     private fun player(videoId: String, timestamp: Int): PlayerResponse {
         val refusals = mutableListOf<String>()
         val tv = runCatching { tvPlayer(videoId, timestamp) }
-            .onFailure { refusals += "TV: ${it.message}" }
+            .onFailure {
+                if (it is InterruptedException) throw it
+                refusals += "TV: ${it.message}"
+            }
             .getOrNull()
         val tvStatus = tv?.playabilityStatus
         if (tv != null && tvStatus?.status == "OK" && tv.streamingData != null) {
@@ -207,7 +213,10 @@ object SignedInStreams {
             val code = runCatching {
                 val request = Request.Builder().url(url).header("Range", "bytes=0-1").build()
                 http.newCall(request).execute().use { it.code }
-            }.getOrElse { return }
+            }.getOrElse {
+                if (it is InterruptedException) throw it
+                return
+            }
             if (code != 403) return
             val waited = android.os.SystemClock.elapsedRealtime() - issuedAt
             if (waited > READY_WAIT_MS) error("$videoId still refused after $waited ms")
