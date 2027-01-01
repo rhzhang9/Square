@@ -1,0 +1,2 @@
+scripts/rebuild-glibc.sh text eol=lf
+scripts/glibc-build-deps.txt text eol=lf

@@ -15,7 +15,7 @@ for filename, record in json.loads(verify["MANIFEST"].read_text()).items():
         verify["obtain"](Path(sys.argv[1]) / filename, record, True)
 PY
 cp scripts/glibc-build-deps.txt "$root/inputs/deps.txt"
-image=debian:trixie-slim
+image=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 docker pull "$image"
 docker image inspect --format '{{index .RepoDigests 0}}' "$image" > "$root/output/image.txt"
 docker run --rm -i -v "$root/inputs:/inputs:ro" -v "$root/output:/output" "$image" bash -seu <<'SH'
@@ -31,6 +31,9 @@ apt-get "${opts[@]}" update --error-on=any
 mapfile -t packages < /inputs/deps.txt
 apt-get "${opts[@]}" -y --allow-downgrades --no-install-recommends install "${packages[@]}" > /tmp/deps.log || { tail -n 60 /tmp/deps.log; exit 1; }
 dpkg-query -W > /output/packages.txt
+while IFS='=' read -r name version; do
+  test "$(dpkg-query -W -f='${Version}' "$name")" = "$version" || { echo "Unexpected $name version"; exit 1; }
+done < /inputs/deps.txt
 mkdir -p /build/reproducible-path
 cd /build/reproducible-path
 dpkg-source -x /inputs/glibc_2.41-12+deb13u5.dsc glibc-2.41 > /tmp/extract.log
