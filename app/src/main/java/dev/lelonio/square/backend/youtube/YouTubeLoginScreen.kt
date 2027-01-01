@@ -105,6 +105,7 @@ fun YouTubeLoginScreen(account: YouTubeAccount, onDone: () -> Unit) {
             YouTube.cookie = cookie
             YouTube.visitorData = visitorData
             YouTube.dataSyncId = dataSyncId
+            SignedInStreams.sessionChanged()
 
             fun keep(name: String) {
                 webViewHolder[0]?.apply {

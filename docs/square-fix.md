@@ -51,3 +51,26 @@ Before distributing APKs, follow the [release source checklist](../THIRD_PARTY.m
   account can start playback directly in Square HW and advance the timeline.
 - Pause during a retry. The player should stay paused on the same item.
   An account error should leave the queue in place until the user acts.
+- With a track playing, seek beyond the buffered audio and back, then pause,
+  lock the screen and resume. The playhead should stay on the selected item.
+  Closing and reopening the activity should reconnect the media controller.
+- If the catalogue returns no songs, compare the public YouTube Music home
+  page on the same network. A confirmed area notice is shown for empty
+  results and playback refusals. An ordinary empty search keeps its usual
+  message. Search again after connectivity returns.
+
+### Diagnose playback timing
+
+Use filtered device logs while testing a local build.
+
+```sh
+adb -d logcat -v time SquareSession:I SquareYT:I SquareYTSignedIn:I '*:S'
+```
+
+`SquareSession` reports controller connections and retries. `SquareYT`
+reports URL resolution time and whether the read starts at a nonzero offset.
+`route=cache` means the current session reused a signed address. An in-buffer
+seek may need no new address at all. For a fresh signed address, the script,
+player request, resolution and readiness timings are in milliseconds. The
+buffering-to-ready interval also includes the first media read and decoder
+startup. Keep device logs private and redact identifiers before sharing.

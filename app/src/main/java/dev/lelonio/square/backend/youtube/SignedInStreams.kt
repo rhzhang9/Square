@@ -5,7 +5,6 @@ import com.metrolist.innertube.models.YouTubeClient
 import com.metrolist.innertube.models.response.PlayerResponse
 import java.net.URLDecoder
 import java.net.URLEncoder
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,13 +17,9 @@ import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 /**
  * Streams for the songs YouTube will only play to someone signed in.
  *
- * Every stream is asked for without an account, which is what keeps the
- * listener's account out of the playback requests; and for nearly every song
- * that is all it takes. A few, explicit records above all, answer "please sign
- * in" to any client that has no account, and played nothing: the player sat at
- * --:-- with no word of why. Those are asked for again here as the signed-in
- * account, through the client of YouTube's TV app, which takes the account's
- * cookie and needs no proof-of-origin token.
+ * A new track starts anonymously. If that fails with an account challenge or
+ * a generic unplayable response, playback can ask again in the active session.
+ * Subsequent opens of that same stream can reuse the resulting address.
  *
  * What it answers is enciphered as on the website: the signature, and the
  * parameter YouTube throttles a stream by, are both undone by running the
@@ -46,7 +41,7 @@ object SignedInStreams {
     class Refused(videoId: String, cause: Throwable) :
         java.io.IOException("$videoId could not be played signed in: ${cause.message}", cause)
 
-    private val urls = ConcurrentHashMap<String, Pair<Long, String>>()
+    private val urls = SignedStreamCache { android.os.SystemClock.elapsedRealtime() }
 
     /**
      * Whether [error], from asking without an account, is YouTube asking for
@@ -68,19 +63,25 @@ object SignedInStreams {
 
     val available: Boolean get() = YouTube.cookie != null
 
-    /**
-     * Forgets the addresses kept, after one failed to play: kept, it would be
-     * handed out again for the hour, and the song could not be tried afresh.
-     */
-    fun forget() = urls.clear()
+    fun forget(videoId: String) = urls.forget(videoId)
+
+    fun sessionChanged() = urls.changeSession()
+
+    fun cached(videoId: String, kind: Kind, lowRate: Boolean): String? =
+        if (available) urls.get(SignedStreamCache.Key(videoId, kind, lowRate)) else null
 
     /** The URL of [kind] for [videoId], as the signed-in account; blocking. */
     fun url(context: android.content.Context, videoId: String, kind: Kind, lowRate: Boolean): String {
         if (!available) throw SignInRequired(videoId)
-        val key = "$videoId|$kind|$lowRate"
-        val now = android.os.SystemClock.elapsedRealtime()
-        urls[key]?.takeIf { now - it.first < URL_TTL_MS }?.let { return it.second }
+        return urls.getOrLoad(SignedStreamCache.Key(videoId, kind, lowRate)) {
+            loadUrl(context, videoId, kind, lowRate)
+        }
+    }
+
+    private fun loadUrl(context: android.content.Context, videoId: String, kind: Kind, lowRate: Boolean): String {
+        val start = android.os.SystemClock.elapsedRealtime()
         val script = PlayerChallenges.script(context)
+        val scriptReady = android.os.SystemClock.elapsedRealtime()
         val response = player(videoId, script.signatureTimestamp)
         val issuedAt = android.os.SystemClock.elapsedRealtime()
         val formats = response.streamingData
@@ -109,12 +110,12 @@ object SignedInStreams {
             PlayerChallenges.reset()
             throw failure
         }
+        val resolved = android.os.SystemClock.elapsedRealtime()
         awaitReady(videoId, url, issuedAt)
-        urls[key] = now to url
-        if (urls.size > 64) urls.entries.minByOrNull { it.value.first }?.let { urls.remove(it.key) }
         android.util.Log.i(
             TAG,
-            "$videoId played signed in through $workingName (${kind.name.lowercase()}, itag ${chosen.itag})",
+            "signed ${kind.name.lowercase()} scriptMs=${scriptReady - start} playerMs=${issuedAt - scriptReady} " +
+                "resolveMs=${resolved - issuedAt} readyMs=${android.os.SystemClock.elapsedRealtime() - resolved}",
         )
         return url
     }
@@ -135,8 +136,11 @@ object SignedInStreams {
             .getOrNull()
         val tvStatus = tv?.playabilityStatus
         if (tv != null && tvStatus?.status == "OK" && tv.streamingData != null) {
-            workingName = "TVHTML5 (Samsung)"
             return tv
+        }
+        // The same regional refusal can otherwise be repeated across all clients.
+        if (tvStatus?.status == "UNPLAYABLE" && YouTubeAvailability.checkBlocking()) {
+            throw YouTubeAvailability.Unavailable()
         }
         if (tv != null) refusals += "TV: ${tvStatus?.status} ${tvStatus?.reason.orEmpty()}"
         for (client in CLIENTS) {
@@ -145,7 +149,6 @@ object SignedInStreams {
             }.getOrNull()
             val status = response?.playabilityStatus
             if (response != null && status?.status == "OK" && response.streamingData != null) {
-                workingName = client.clientName
                 if (refusals.isNotEmpty()) android.util.Log.i(TAG, "$videoId refused first: ${refusals.joinToString(" / ")}")
                 return response
             }
@@ -251,10 +254,6 @@ object SignedInStreams {
         ).takeIf { it.isNotEmpty() }?.joinToString(" ")
     }
 
-    /** The name of the client that last played something, for the log. */
-    @Volatile
-    private var workingName: String? = null
-
     private val http = okhttp3.OkHttpClient.Builder()
         .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
@@ -327,9 +326,6 @@ object SignedInStreams {
     }
 
     private val THROTTLE = Regex("""([?&])n=[^&]*""")
-
-    /** As long as the anonymous answers are kept; the addresses last for hours. */
-    private const val URL_TTL_MS = 60 * 60 * 1000L
 
     private const val MAX_VIDEO_HEIGHT = 1080
 

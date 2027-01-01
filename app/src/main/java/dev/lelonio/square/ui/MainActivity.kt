@@ -5,7 +5,10 @@ import android.os.Bundle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
@@ -18,7 +21,6 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import com.google.common.util.concurrent.MoreExecutors
 import dev.lelonio.square.data.CatalogTrack
 import dev.lelonio.square.playback.PlaybackService
 
@@ -111,6 +113,12 @@ class MainActivity : ComponentActivity() {
                             .putExtra("recovery", true))
                     }
                 }
+            }
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                maintainController()
             }
         }
 
@@ -345,31 +353,72 @@ class MainActivity : ComponentActivity() {
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         super.onStart()
+    }
+
+    /** A bind can fail just before the system recognises the returning activity as foreground. */
+    private suspend fun maintainController() {
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        val future = MediaController.Builder(this, token).buildAsync()
-        future.addListener(
-            {
-                // The activity may already be stopping by the time this lands.
-                controller = runCatching { future.get() }.getOrNull()
-                // The floating window's own button has to say what it does now,
-                // and the system only redraws it when the parameters are set
-                // again.
-                controller?.addListener(object : androidx.media3.common.Player.Listener {
-                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                        if (!inPictureInPicture) return
-                        runCatching { setPictureInPictureParams(pipParams()) }
+        val delays = longArrayOf(350, 1_000, 2_500)
+        var failures = 0
+        while (true) {
+            val connected = CompletableDeferred<MediaController?>()
+            val disconnected = CompletableDeferred<Unit>()
+            val future = MediaController.Builder(this, token)
+                .setListener(object : MediaController.Listener {
+                    override fun onDisconnected(controller: MediaController) {
+                        disconnected.complete(Unit)
                     }
-                })
-            },
-            MoreExecutors.directExecutor(),
-        )
+                }).buildAsync()
+            try {
+                future.addListener(
+                    { connected.complete(runCatching { future.get() }.getOrNull()) },
+                    androidx.core.content.ContextCompat.getMainExecutor(this),
+                )
+                val active = withTimeoutOrNull(8_000) { connected.await() }
+                if (active != null && active.isConnected) {
+                    controller = active
+                    active.addListener(object : androidx.media3.common.Player.Listener {
+                        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                            if (!inPictureInPicture) return
+                            runCatching { setPictureInPictureParams(pipParams()) }
+                        }
+                    })
+                    android.util.Log.i("SquareSession", "Playback service connected after $failures retries")
+                    val since = android.os.SystemClock.elapsedRealtime()
+                    disconnected.await()
+                    if (android.os.SystemClock.elapsedRealtime() - since >= 5_000) failures = 0
+                }
+            } finally {
+                // Also release pending binds on stop. A late future only completes its
+                // own deferred and can never replace a newer activity's controller.
+                controller = null
+                MediaController.releaseFuture(future)
+            }
+            android.util.Log.w("SquareSession", "Playback service unavailable or disconnected")
+            if (failures < delays.size) {
+                delay(delays[failures++])
+            } else {
+                if (isFinishing || isDestroyed) return
+                val retry = CompletableDeferred<Boolean>()
+                val dialog = android.app.AlertDialog.Builder(this)
+                    .setMessage(dev.lelonio.square.R.string.playback_service_unavailable)
+                    .setPositiveButton(dev.lelonio.square.R.string.retry) { _, _ -> retry.complete(true) }
+                    .setNegativeButton(dev.lelonio.square.R.string.cancel, null)
+                    .setOnDismissListener { retry.complete(false) }
+                    .show()
+                try {
+                    if (!retry.await()) return
+                } finally {
+                    dialog.dismiss()
+                }
+                failures = 0
+            }
+        }
     }
 
     override fun onStop() {
         touchRefreshRate.reset()
         runCatching { unregisterReceiver(listenRequest) }
-        controller?.release()
-        controller = null
         super.onStop()
     }
 

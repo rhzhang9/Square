@@ -83,6 +83,7 @@ class YouTubeAccount(context: Context) {
         // account's own shelves (what it played lately, the mixes and albums
         // made for it) that YouTube Music shows the same account.
         YouTube.useLoginForBrowse = YouTube.cookie != null
+        SignedInStreams.sessionChanged()
     }
 
     /**

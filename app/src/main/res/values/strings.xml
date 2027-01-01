@@ -366,6 +366,8 @@
     <string name="youtube_sign_in_required">This song plays only when signed in to YouTube Music</string>
     <string name="youtube_signed_in_unplayable">You are signed in, but Square HW could not play this track. The queue is paused. Try playing it on YouTube Music on the web.</string>
     <string name="youtube_playback_failed">Playback failed. The queue is paused on this track. Please try again later.</string>
+    <string name="youtube_area_unavailable">YouTube Music is unavailable in your area on this network. Check your connection and try again.</string>
+    <string name="playback_service_unavailable">Could not connect to the playback service. Check whether your phone allows Square HW to run in the background, then retry.</string>
     <string name="youtube_engine_missing">You are signed in. This WebView lacks the isolated script engine Square HW needs for playback. The queue is paused. You can open the YouTube Music website here.</string>
     <string name="youtube_open_web">Open YouTube Music in Square HW</string>
     <string name="youtube_web_play">Play on the web</string>
