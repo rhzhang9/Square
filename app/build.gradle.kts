@@ -24,6 +24,20 @@ plugins {
 val allAbis = (findProperty("square.allAbis") as String?)?.toBoolean() == true
 val nativeAbis = if (allAbis) listOf("arm64-v8a", "armeabi-v7a") else listOf("arm64-v8a")
 
+// Optional, for testing Kotlin changes alongside the installed app. Point
+// -Psquare.debugJniLibs at a directory with just the two libraries listed
+// below, extracted from a matching APK under arm64-v8a/.
+val debugJniLibs = providers.gradleProperty("square.debugJniLibs").orNull?.let {
+    val dir = rootProject.file(it)
+    require(!allAbis && listOf("libsquarecore.so", "libspotstretch.so").all { lib ->
+        dir.resolve("arm64-v8a/$lib").isFile
+    }) { "Expected arm64-v8a/libsquarecore.so and libspotstretch.so for an arm64 debug build" }
+    dir
+}
+if (debugJniLibs != null) {
+    androidComponents.beforeVariants { it.enable = it.buildType == "debug" }
+}
+
 /** NDK used for both AGP and the Cargo cross-build; keep the two in step. */
 val ndkVersionForCargo = "28.2.13676358"
 
@@ -68,7 +82,7 @@ android {
         buildConfigField("boolean", "GLASS_FLAGS", "false")
 
         // Bungee only for the ABIs that ship; see the splits below.
-        externalNativeBuild {
+        if (debugJniLibs == null) externalNativeBuild {
             cmake {
                 abiFilters += nativeAbis
             }
@@ -101,6 +115,10 @@ android {
 
     buildTypes {
         debug {
+            if (debugJniLibs != null) {
+                applicationIdSuffix = ".debug"
+                isDebuggable = false
+            }
             isMinifyEnabled = false
         }
         release {
@@ -183,7 +201,7 @@ android {
 
     // Bungee and its JNI wrapper. The Rust core is not built here — it is
     // cross-compiled by the cargoBuild task and dropped into jniLibs.
-    externalNativeBuild {
+    if (debugJniLibs == null) externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
         }
@@ -193,7 +211,8 @@ android {
     // seccomp helpers and the memfd launcher), named lib*.so so the installer
     // puts them in the native library dir: the one place an app targeting
     // API 29+ may execute and map code from. See soloist/README.md.
-    sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs", "src/soloist/jniLibs")
+    sourceSets["main"].jniLibs.setSrcDirs(listOf(debugJniLibs ?: "src/main/jniLibs", "src/soloist/jniLibs"))
+    if (debugJniLibs != null) sourceSets["debug"].manifest.srcFile("src/sideBySide/AndroidManifest.xml")
 
     packaging {
         // The Rust cdylib is already stripped by the release profile; letting
@@ -425,7 +444,7 @@ val cargoBuild by tasks.registering(Exec::class) {
 }
 
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }
-    .configureEach { dependsOn(cargoBuild) }
+    .configureEach { if (debugJniLibs == null) dependsOn(cargoBuild) }
 
 // CMake reads Bungee's sources at configure time, so the clone has to have
 // happened before any of the native build tasks run.
