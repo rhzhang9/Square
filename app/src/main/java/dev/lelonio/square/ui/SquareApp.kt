@@ -1255,6 +1255,7 @@ fun SquareApp(
     val expand = remember { Animatable(if (preferences.playerWasOpen()) 1f else 0f) }
     val playerCovering by remember(expand) { derivedStateOf { expand.value > 0.5f } }
     LaunchedEffect(expand) {
+        if (dev.lelonio.square.ui.perf.DeviceTier.slidePlayer) return@LaunchedEffect
         try {
             snapshotFlow { expand.value > 0.003f && expand.value < 0.997f }
                 .collect { dev.lelonio.square.ui.perf.FrameRate.hold("player", it) }

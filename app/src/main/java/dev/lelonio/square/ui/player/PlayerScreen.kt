@@ -914,7 +914,7 @@ fun PlayerScreen(
             // The cover travelling here from the pill, or back: upright only,
             // where the picture it is bound for is this one. Under the picture,
             // and under a Canvas, so either takes over from it where it lands.
-            val coverFlies = !sideways && !djSpeaking
+            val coverFlies = !sideways && !djSpeaking && !dev.lelonio.square.ui.perf.DeviceTier.slidePlayer
             androidx.compose.runtime.SideEffect { PlayerMorph.coverFlies = coverFlies }
             if (coverFlies) {
                 val pictureUrl = coverHeroUrl

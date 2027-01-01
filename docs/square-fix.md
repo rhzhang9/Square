@@ -75,6 +75,19 @@ failed read invalidates the saved address. No audio is stored by this cache.
 The app checks the public YouTube Music homepage only to diagnose missing
 tracks or a playback refusal. That check sends no account or track details.
 
+During playback the existing look-ahead checks the next queue item. When
+that metadata request requires sign-in, an eligible audio track can also
+use the current session for one player metadata request. Its address stays
+in memory until selected, replaced or expired. This step makes no request
+to the media URL. A long pause, a different quality, or a selection outside
+the prepared queue may still require a full lookup.
+
+On older Huawei devices the player slides as one layer. For a repeatable
+UI comparison, start paused on the same screen, reset the package's frame
+statistics, open and collapse the player three times and inspect
+`adb -d shell dumpsys gfxinfo dev.lelonio.square.debug`. Record the build
+and whether Android has already compiled it before comparing frame times.
+
 Use filtered device logs while testing a local build.
 
 ```sh

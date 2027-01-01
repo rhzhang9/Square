@@ -108,11 +108,14 @@ import kotlinx.coroutines.flow.collectLatest
  */
 object PlayerMotion : FloatAnimationSpec {
     private val open = FloatTweenSpec(OPEN_MS, 0, CubicBezierEasing(0.6f, 0f, 0.1f, 1f))
+    private val slideUp = FloatTweenSpec(260, 0, CubicBezierEasing(0.2f, 0f, 0.15f, 1f))
+    private val slideDown = FloatTweenSpec(210, 0, CubicBezierEasing(0.3f, 0f, 0.7f, 1f))
     private val carryOn = FloatSpringSpec(Spring.DampingRatioNoBouncy, 300f, 0.0005f)
     private val shut = FloatSpringSpec(0.76f, 300f, 0.0005f)
     private val shutFromOpen = FloatSpringSpec(0.76f, 150f, 0.0005f)
 
     private fun pick(from: Float, to: Float, velocity: Float): FloatAnimationSpec = when {
+        dev.lelonio.square.ui.perf.DeviceTier.slidePlayer -> if (to < from) slideDown else slideUp
         to < from -> if (velocity == 0f && from > 1f - FROM_REST) shutFromOpen else shut
         velocity == 0f && from < FROM_REST -> open
         else -> carryOn
@@ -249,7 +252,8 @@ internal object PlayerMorph {
     var light by mutableStateOf<Modifier?>(null)
 
     /** The pill itself stands aside once the sheet is seen to be it. */
-    fun ownPill(): Float = if (glass != null && progress() > PILL_UNTIL) 0f else 1f
+    fun ownPill(): Float =
+        if (!dev.lelonio.square.ui.perf.DeviceTier.slidePlayer && glass != null && progress() > PILL_UNTIL) 0f else 1f
 
     /**
      * Comes on over the last part of the way: the blur an open panel puts on
@@ -531,6 +535,7 @@ internal fun Modifier.morphThumbnail(): Modifier =
  */
 @Composable
 internal fun Modifier.morphWords(): Modifier {
+    if (dev.lelonio.square.ui.perf.DeviceTier.slidePlayer) return this
     val layer = rememberGraphicsLayer()
     DisposableEffect(layer) {
         onDispose { if (PlayerMorph.words === layer) PlayerMorph.words = null }

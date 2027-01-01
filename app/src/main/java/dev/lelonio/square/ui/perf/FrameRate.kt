@@ -45,9 +45,7 @@ object FrameRate {
         }
 
     /** Skip live glass captures during transitions on older Huawei devices. The settled style is unchanged. */
-    var liteEnabled by androidx.compose.runtime.mutableStateOf(
-        Build.MANUFACTURER.equals("HUAWEI", ignoreCase = true) && Build.VERSION.SDK_INT <= 32,
-    )
+    var liteEnabled by androidx.compose.runtime.mutableStateOf(DeviceTier.slidePlayer)
 
     /** Dev builds: a diagnosis switch, from adb; see SquareApplication. */
     var diag by androidx.compose.runtime.mutableStateOf("")

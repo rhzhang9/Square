@@ -112,7 +112,7 @@ android {
         debug {
             if (debugJniLibs != null) {
                 applicationIdSuffix = ".debug"
-                versionNameSuffix = "+fix8"
+                versionNameSuffix = "+fix9"
                 isDebuggable = false
             }
             isMinifyEnabled = false
