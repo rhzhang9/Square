@@ -48,20 +48,21 @@ full dependency graph. The table highlights selected source and notice obligatio
    NewPipe source copies, and creates an archive of the exact Git commit.
 
    ```sh
-   python3 scripts/check-notices.py app/build/outputs/apk/release/app-arm64-v8a-release.apk
+   python3 scripts/check-notices.py app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
    python3 scripts/collect-release-sources.py ../source-cache --bundle ../square-hw-sources.zip
    ```
 
 3. Inspect `sources.json`, the project archive, the nine external archives and
    `debian-sources.zip`. Keep [the upstream change notes](soloist/README.md#glibc-patches)
-   with the Debian originals. The comparison covers the documented binary
-   differences. A complete rebuild of the two modified libraries remains unverified.
+   with the Debian originals. The [native rebuild](docs/native-sources.md#rebuild-the-two-modified-libraries)
+   reproduced both shipped libraries byte for byte. Recheck after changing either
+   library, its sources or its build inputs.
    Before publishing binaries, verify that recipients can rebuild the shipped
    versions using the supplied sources, changes, scripts and build instructions.
    Supply any missing materials first.
-4. The [release workflow](.github/workflows/release.yml) expects the four existing
-   signing secrets and a repository variable `SQUARE_HW_CERT_SHA256` containing
-   the fork certificate digest as 64 hexadecimal digits. It checks every APK
+4. The [release workflow](.github/workflows/release.yml) uses the
+   [protected signing environment](docs/DEVELOPMENT.md#signing-a-release-build)
+   and the repository variable `SQUARE_HW_CERT_SHA256`. It checks every APK
    and attaches the source bundle to the draft or manual build artifact.
    Keep the sources available alongside every published APK at no additional
    charge. Confirm the download link works without a maintainer account.

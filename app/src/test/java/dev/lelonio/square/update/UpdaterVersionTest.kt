@@ -12,6 +12,13 @@ class UpdaterVersionTest {
         assertTrue(Updater.RELEASES_URL.startsWith("https://github.com/rhzhang9/Square/releases"))
     }
 
+    @Test fun onlyTheReleasePackageAcceptsReleaseUpdates() {
+        assertTrue(Updater.supportsInPlaceUpdates("dev.lelonio.square.hw"))
+        assertFalse(Updater.supportsInPlaceUpdates("dev.lelonio.square"))
+        assertFalse(Updater.supportsInPlaceUpdates("dev.lelonio.square.debug"))
+        assertFalse(Updater.supportsInPlaceUpdates("dev.lelonio.square.hw.dev"))
+    }
+
     @Test fun releaseIsNewerThanItsBeta() = assertTrue(newer("2.11.0", "2.11.0-beta1"))
     @Test fun betaIsOlderThanItsRelease() = assertFalse(newer("2.11.0-beta1", "2.11.0"))
     @Test fun laterBetaIsNewer() = assertTrue(newer("2.11.0-beta2", "2.11.0-beta1"))

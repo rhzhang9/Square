@@ -24,7 +24,10 @@ Square HW focuses on YouTube Music search and native playback on devices where t
 
 Use the [Square HW releases page](https://github.com/rhzhang9/Square/releases) for published builds.
 If no APK is listed, follow the [build guide](docs/square-fix.md).
-Upstream Square packages have their own signing identity. Keep your installed app and its data if Android reports a signature mismatch.
+Official builds of this fork use `dev.lelonio.square.hw`. They install separately from
+upstream Square and the earlier Square Fix debug variant. Check the
+[Square HW certificate fingerprint](docs/DEVELOPMENT.md#signing-a-release-build)
+before installing a release.
 
 Development happens on [`dev/square-fix`](https://github.com/rhzhang9/Square/tree/dev/square-fix).
 The fork keeps `master` for upstream sync. Target pull requests for Square HW at `rhzhang9/Square:dev/square-fix`.

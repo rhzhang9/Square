@@ -81,6 +81,7 @@ class Updater(context: Context) {
      * button is pressed and at no other time.
      */
     suspend fun check() {
+        if (!supportsInPlaceUpdates(app.packageName)) return
         _state.value = State.Checking
         val result = runCatching { withContext(Dispatchers.IO) { latestRelease() } }
             .getOrElse {
@@ -260,10 +261,11 @@ class Updater(context: Context) {
     }
 
     private fun commit(apk: File) {
+        check(supportsInPlaceUpdates(app.packageName))
         val installer = app.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(
             PackageInstaller.SessionParams.MODE_FULL_INSTALL,
-        )
+        ).apply { setAppPackageName(app.packageName) }
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
             session.openWrite("square", 0, apk.length()).use { output ->
@@ -355,6 +357,10 @@ class Updater(context: Context) {
         private const val TAG = "Updater"
 
         const val REPO = "rhzhang9/Square"
+
+        // Development packages have separate identities, keys and private data.
+        internal fun supportsInPlaceUpdates(packageName: String): Boolean =
+            packageName == "dev.lelonio.square.hw"
 
         /** Told apart from a network failure so the UI can offer the way out. */
         const val REASON_PERMISSION = "permission"
