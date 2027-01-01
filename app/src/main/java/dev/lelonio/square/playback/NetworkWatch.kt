@@ -49,10 +49,12 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
+            defaultNetworkHandle = network.networkHandle
             if (current?.first != network) current = network to connectivity?.getNetworkCapabilities(network)
             recheck()
         }
         override fun onLost(network: Network) {
+            if (defaultNetworkHandle == network.networkHandle) defaultNetworkHandle = null
             if (current?.first == network) current = null
             recheck()
         }
@@ -66,6 +68,7 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
     }
 
     fun start() {
+        defaultNetworkHandle = runCatching { connectivity?.activeNetwork?.networkHandle }.getOrNull()
         val registered = runCatching {
             connectivity?.registerDefaultNetworkCallback(callback)
         }.isSuccess
@@ -285,6 +288,11 @@ class NetworkWatch(context: Context, private val scope: CoroutineScope) {
     }
 
     companion object {
+        // A seamless Wi-Fi to cellular handoff changes the route without changing "gone".
+        @Volatile
+        internal var defaultNetworkHandle: Long? = null
+            private set
+
         /** No network carries anything, as last seen: for what would otherwise fail and be blamed for it. */
         @Volatile
         var gone = false

@@ -17,9 +17,75 @@ import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 
 class PlaybackResolutionTest {
     private var now = 0L
-    private val cache = SignedStreamCache { now }
+    private var network: Long? = 5
+    private val cache = SignedStreamCache({ network }) { now }
     private val audio = SignedStreamCache.Key("song", SignedInStreams.Kind.AUDIO, false)
     private val unavailable = ContentNotAvailableException("Got error UNPLAYABLE: \"This video is not available\"")
+
+    @Test
+    fun changingNetworksInvalidatesMemoryAndUpcomingMetadataEvenAtFixedQuality() {
+        val next = audio.copy(id = "next")
+        cache.getOrLoad(audio) { "wifi" }
+        assertTrue(cache.prepareNext(next) { "wifi-next" })
+        network = 6
+        assertNull(cache.forPlayback(audio))
+        assertNull(cache.takeNext(next) { _, _ -> error("old network") })
+        assertEquals("cell", cache.getOrLoad(audio) { "cell" })
+        network = null
+        assertNull(cache.get(audio))
+        assertFalse(cache.prepareNext(next) { error("unknown route") })
+        assertEquals("uncached", cache.getOrLoad(audio) { "uncached" })
+        assertNull(cache.get(audio))
+    }
+
+    @Test
+    fun networkHandoverCannotPromoteInFlightOrAnonymousResults() {
+        val info = StreamInfoEntry(now, 5, "old")
+        assertEquals("old", info.onNetwork(network, now))
+        assertNull(info.onNetwork(network, now + 3_600_000))
+        assertThrows(IOException::class.java) {
+            cache.getOrLoad(audio, remember = true) {
+                network = 6
+                "old"
+            }
+        }
+        assertNull(info.onNetwork(network, now))
+        assertNull(cache.forPlayback(audio))
+        assertTrue(cache.prepareNext(audio) { "next" })
+        assertNull(cache.takeNext(audio) { _, _ -> network = 7 })
+        assertNull(cache.forPlayback(audio))
+    }
+
+    @Test
+    fun oldQueueCannotStartPreparationAfterSessionOrNetworkChanges() {
+        val oldSession = cache.scope()
+        cache.changeSession()
+        assertFalse(cache.prepareNext(audio, oldSession) { error("sent to the new account") })
+        val oldNetwork = cache.scope()
+        network = 7
+        assertFalse(cache.prepareNext(audio, oldNetwork) { error("stale prefetch") })
+        assertTrue(cache.prepareNext(audio, cache.scope()) { "fresh" })
+        assertEquals("fresh", cache.takeNext(audio) { _, _ -> })
+    }
+
+    @Test
+    fun videoAudioNeverConsumesStandaloneAudioFromMemoryDiskOrQueue() {
+        val song = audio.copy(kind = playbackKind(null, false))
+        val videoSound = audio.copy(kind = playbackKind("audio", false))
+        val videoPicture = audio.copy(kind = playbackKind("video", false))
+        assertEquals(SignedInStreams.Kind.AUDIO, song.kind)
+        assertEquals(SignedInStreams.Kind.VIDEO_AUDIO, videoSound.kind)
+        assertEquals(SignedInStreams.Kind.VIDEO, videoPicture.kind)
+        assertEquals(SignedInStreams.Kind.MUXED, playbackKind(null, true))
+        val resume = AudioResume("song", false, "https://test.googlevideo.com/song", now, 1, 5)
+        assertNull(resume.address(videoSound))
+        assertTrue(cache.prepareNext(song) { "album" })
+        assertNull(cache.takeNext(videoSound) { _, _ -> error("consumed the song") })
+        assertEquals("album", cache.takeNext(song) { _, _ -> })
+        assertNull(cache.forPlayback(videoSound))
+        assertEquals("mv", cache.getOrLoad(videoSound) { "mv" })
+        assertEquals("album", cache.forPlayback(song))
+    }
 
     @Test
     fun coldResumeIsShortLivedAndBoundToTheSameNetworkBootAndAudioFormat() {

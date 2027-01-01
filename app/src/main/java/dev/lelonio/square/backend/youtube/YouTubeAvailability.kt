@@ -1,6 +1,7 @@
 package dev.lelonio.square.backend.youtube
 
 import android.os.SystemClock
+import dev.lelonio.square.playback.NetworkWatch
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ internal object YouTubeAvailability {
         RegexOption.IGNORE_CASE,
     )
     private var checkedAt: Long? = null
+    private var checkedNetwork: Long? = null
     private var unavailable = false
 
     internal fun hasAreaNotice(html: String): Boolean = notice.containsMatchIn(html)
@@ -37,7 +39,8 @@ internal object YouTubeAvailability {
     @Synchronized
     fun checkBlocking(): Boolean {
         val now = SystemClock.elapsedRealtime()
-        checkedAt?.let { if (now - it < 10_000L) return unavailable }
+        val network = NetworkWatch.defaultNetworkHandle
+        checkedAt?.let { if (network != null && checkedNetwork == network && now - it < 10_000L) return unavailable }
         // A public page with no cookies, account data, search term or track ID.
         val request = Request.Builder()
             .url("https://music.youtube.com/")
@@ -51,6 +54,11 @@ internal object YouTubeAvailability {
             // A timeout, captive portal or DNS failure cannot confirm the region.
             false
         }
+        if (network != NetworkWatch.defaultNetworkHandle) {
+            checkedAt = null
+            return false
+        }
+        checkedNetwork = network
         checkedAt = now
         return unavailable
     }

@@ -6,6 +6,22 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 
+internal const val PART_VIDEO = "video"
+internal const val PART_AUDIO = "audio"
+
+internal fun playbackKind(part: String?, video: Boolean): SignedInStreams.Kind = when {
+    part == PART_VIDEO -> SignedInStreams.Kind.VIDEO
+    part == PART_AUDIO -> SignedInStreams.Kind.VIDEO_AUDIO
+    video -> SignedInStreams.Kind.MUXED
+    else -> SignedInStreams.Kind.AUDIO
+}
+
+/** An anonymous extractor result may also contain network-specific media URLs. */
+internal class StreamInfoEntry<T>(val created: Long, private val route: Long, private val value: T) {
+    fun onNetwork(network: Long?, now: Long): T? =
+        value.takeIf { route == network && now - created in 0L until 60 * 60_000L }
+}
+
 /**
  * A seek can reopen the source. Keep a working URL ahead of another anonymous
  * lookup, which may return a different status even for the same track.
@@ -38,38 +54,55 @@ internal fun resolvePlaybackUrl(
 }
 
 /** Never use credentials as keys or hold the lock across a network call. */
-internal class SignedStreamCache(private val clock: () -> Long) {
+internal class SignedStreamCache(private val network: () -> Long?, private val clock: () -> Long) {
     data class Key(val id: String, val kind: SignedInStreams.Kind, val lowRate: Boolean)
+    data class Scope(val session: Long, val network: Long?)
 
     private data class Entry(val issuedAt: Long, val url: String)
 
-    private class Pending(val key: Key, val issuedAt: Long) {
+    private class Pending(val key: Key, val issuedAt: Long, val scope: Scope) {
         val result = CompletableFuture<String?>()
     }
 
     private val entries = linkedMapOf<Key, Entry>()
     private var next: Pending? = null
     private var session = 0L
+    private var lastNetwork: Long? = null
     private var resume: AudioResumeStore? = null
 
     @Synchronized
-    fun forPlayback(key: Key): String? = get(key) ?: resume?.restore(key, clock())
+    fun scope(): Scope {
+        val current = network()
+        if (current != lastNetwork) {
+            entries.clear()
+            discardNext()
+            lastNetwork = current
+        }
+        return Scope(session, current)
+    }
+
+    @Synchronized
+    fun forPlayback(key: Key): String? {
+        val route = scope().network ?: return null
+        return lookup(key) ?: resume?.restore(key, clock(), route)
+    }
 
     /** Only one next item, held in memory. An unplayed suggestion never becomes the resume item. */
-    fun prepareNext(key: Key, metadata: () -> String): Boolean {
+    fun prepareNext(key: Key, expected: Scope = scope(), metadata: () -> String): Boolean {
         val pending = synchronized(this) {
+            if (expected.network == null || expected != scope()) return false
             val now = clock()
-            if (get(key) != null || next?.let { it.key == key && now - it.issuedAt < NEXT_TTL_MS } == true) {
+            if (lookup(key) != null || next?.let { it.key == key && now - it.issuedAt < NEXT_TTL_MS } == true) {
                 return false
             }
             discardNext()
-            Pending(key, now).also { next = it }
+            Pending(key, now, expected).also { next = it }
         }
         try {
             val url = metadata()
             synchronized(this) {
-                if (next !== pending) return false
-                if (get(key) != null) {
+                if (scope() != expected || next !== pending) return false
+                if (lookup(key) != null) {
                     discardNext()
                     return false
                 }
@@ -83,7 +116,10 @@ internal class SignedStreamCache(private val clock: () -> Long) {
     }
 
     fun takeNext(key: Key, checkReady: (String, Long) -> Unit): String? {
-        val pending = synchronized(this) { next?.takeIf { it.key == key } } ?: return null
+        val pending = synchronized(this) {
+            val current = scope()
+            next?.takeIf { it.key == key && it.scope == current }
+        } ?: return null
         try {
             // A quick skip may arrive partway through preparation. Bound the wait
             // and leave the cache unlocked so a session change can cancel it.
@@ -93,13 +129,13 @@ internal class SignedStreamCache(private val clock: () -> Long) {
                 null
             } ?: return null
             synchronized(this) {
-                if (next !== pending || clock() - pending.issuedAt >= NEXT_TTL_MS) return null
+                if (scope() != pending.scope || next !== pending || clock() - pending.issuedAt >= NEXT_TTL_MS) return null
             }
             // Only the foreground request may check the resource.
             checkReady(url, pending.issuedAt)
             synchronized(this) {
-                if (next !== pending) return null
-                remember(key, Entry(pending.issuedAt, url), true)
+                if (scope() != pending.scope || next !== pending) return null
+                remember(key, Entry(pending.issuedAt, url), true, pending.scope.network ?: return null)
             }
             return url
         } finally {
@@ -114,14 +150,19 @@ internal class SignedStreamCache(private val clock: () -> Long) {
         next = null
     }
 
-    private fun remember(key: Key, entry: Entry, persist: Boolean) {
+    private fun remember(key: Key, entry: Entry, persist: Boolean, network: Long) {
         entries[key] = entry
-        if (persist) resume?.save(key, entry.url, entry.issuedAt)
+        if (persist) resume?.save(key, entry.url, entry.issuedAt, network)
         if (entries.size > 64) entries.remove(entries.keys.first())
     }
 
     @Synchronized
     fun get(key: Key): String? {
+        scope()
+        return lookup(key)
+    }
+
+    private fun lookup(key: Key): String? {
         val entry = entries[key] ?: return null
         if (clock() - entry.issuedAt < URL_TTL_MS) return entry.url
         entries.remove(key)
@@ -130,14 +171,17 @@ internal class SignedStreamCache(private val clock: () -> Long) {
 
     fun getOrLoad(key: Key, remember: Boolean = false, load: () -> String): String {
         val startedIn = synchronized(this) {
-            get(key)?.let { return it }
-            session
+            val current = scope()
+            lookup(key)?.let { return it }
+            current
         }
         val issuedAt = clock()
         val url = load()
         synchronized(this) {
-            if (startedIn != session) throw IOException("Playback session changed")
-            remember(key, Entry(issuedAt, url), remember)
+            val current = scope()
+            if (startedIn.session != current.session) throw IOException("Playback session changed")
+            if (startedIn.network != null && current.network != startedIn.network) throw IOException("Playback network changed")
+            startedIn.network?.let { remember(key, Entry(issuedAt, url), remember, it) }
         }
         return url
     }
@@ -150,12 +194,13 @@ internal class SignedStreamCache(private val clock: () -> Long) {
     }
 
     @Synchronized
-    fun changeSession(store: AudioResumeStore? = null) {
+    fun changeSession(store: AudioResumeStore? = null, update: () -> Unit = {}) {
         session++
         discardNext()
         entries.clear()
         resume?.clear()
         resume = store
+        update()
     }
 
     private companion object {

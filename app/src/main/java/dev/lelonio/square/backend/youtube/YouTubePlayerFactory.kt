@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import dev.lelonio.square.playback.NetworkWatch
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -430,13 +431,13 @@ private class YouTubeStreamResolver(
 ) : ResolvingDataSource.Resolver {
 
     /** The existing anonymous lookup asked for an account. Only queue metadata is needed. */
-    fun prepareNext(uri: String) {
+    fun prepareNext(uri: String, expected: SignedStreamCache.Scope) {
         if (!uri.startsWith(YouTubeBackend.TRACK_PREFIX) || YouTubeVideoMode.wantsVideo(uri) ||
             dev.lelonio.square.playback.OfflineMode.active.value ||
             dev.lelonio.square.download.YouTubeDownloads.fileFor(context, uri) != null
         ) return
         val id = YouTubeBackend.videoIdOfUri(uri)
-        if (!SongCounterparts.wanted(id)) SignedInStreams.prepareNext(context, id, wantsLowRate())
+        if (!SongCounterparts.wanted(id)) SignedInStreams.prepareNext(context, id, wantsLowRate(), expected)
     }
 
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec = try {
@@ -469,11 +470,7 @@ private class YouTubeStreamResolver(
         }
 
         val songId = YouTubeBackend.videoIdOfUri(base)
-        val kind = when {
-            part == PART_VIDEO -> SignedInStreams.Kind.VIDEO
-            video -> SignedInStreams.Kind.MUXED
-            else -> SignedInStreams.Kind.AUDIO
-        }
+        val kind = playbackKind(part, video)
         val lowRate = wantsLowRate()
         val started = android.os.SystemClock.elapsedRealtime()
         val cached = SignedInStreams.cached(songId, kind, lowRate)
@@ -678,9 +675,6 @@ private class VideoAwareSourceFactory(
     }
 }
 
-private const val PART_VIDEO = "video"
-private const val PART_AUDIO = "audio"
-
 /** Past this a phone screen shows no difference, and the data plan does. */
 private const val MAX_VIDEO_HEIGHT = 1080
 
@@ -688,8 +682,8 @@ private const val MAX_VIDEO_HEIGHT = 1080
 object YouTubeStreams {
     const val WATCH_URL = "https://www.youtube.com/watch?v="
 
-    private val infos = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, StreamInfo>>()
-    private val watched = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Pair<String, StreamInfo>>>()
+    private val infos = java.util.concurrent.ConcurrentHashMap<String, StreamInfoEntry<StreamInfo>>()
+    private val watched = java.util.concurrent.ConcurrentHashMap<String, StreamInfoEntry<Pair<String, StreamInfo>>>()
     private val locks = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
     /** One fetch per key at a time: the two halves of a video ask at once. */
@@ -702,11 +696,14 @@ object YouTubeStreams {
      */
     fun info(videoId: String): StreamInfo = synchronized(lockFor(videoId)) {
         val now = android.os.SystemClock.elapsedRealtime()
-        infos[videoId]?.takeIf { now - it.first < INFO_TTL_MS }?.let { return it.second }
+        val network = NetworkWatch.defaultNetworkHandle
+        infos[videoId]?.onNetwork(network, now)?.let { return it }
         ensureNewPipe()
         val fresh = StreamInfo.getInfo(ServiceList.YouTube, "$WATCH_URL$videoId")
-        infos[videoId] = now to fresh
-        if (infos.size > 64) infos.entries.minByOrNull { it.value.first }?.let { infos.remove(it.key) }
+        if (network != null && network == NetworkWatch.defaultNetworkHandle) {
+            infos[videoId] = StreamInfoEntry(now, network, fresh)
+            if (infos.size > 64) infos.entries.minByOrNull { it.value.created }?.let { infos.remove(it.key) }
+        }
         fresh
     }
 
@@ -719,7 +716,8 @@ object YouTubeStreams {
      */
     fun watchSource(songId: String): Pair<String, StreamInfo> = synchronized(lockFor("watch:$songId")) {
         val now = android.os.SystemClock.elapsedRealtime()
-        watched[songId]?.takeIf { now - it.first < INFO_TTL_MS }?.let { return it.second }
+        val network = NetworkWatch.defaultNetworkHandle
+        watched[songId]?.onNetwork(network, now)?.let { return it }
         val song = info(songId)
         val chosen = runCatching { OfficialVideos.forSong(songId, song) }.getOrNull()
             ?.let { id ->
@@ -740,7 +738,10 @@ object YouTubeStreams {
                     .getOrNull()
             }
             ?: (songId to song)
-        watched[songId] = now to chosen
+        if (network != null && network == NetworkWatch.defaultNetworkHandle) {
+            watched[songId] = StreamInfoEntry(now, network, chosen)
+            if (watched.size > 64) watched.entries.minByOrNull { it.value.created }?.let { watched.remove(it.key) }
+        }
         chosen
     }
 
@@ -749,13 +750,17 @@ object YouTubeStreams {
     }
 
     /** Asks ahead for what [uri] will need, so the next item starts at once. */
-    @Volatile private var requested: String? = null
+    @Volatile private var requested: Any? = null
 
-    fun prefetch(uri: String, prepareNext: (String) -> Unit) {
+    internal fun prefetch(uri: String, prepareNext: (String, SignedStreamCache.Scope) -> Unit) {
         val id = YouTubeBackend.videoIdOfUri(uri)
-        requested = uri
+        val request = Any()
+        val expected = SignedInStreams.playbackScope()
+        requested = request
         prefetcher.execute {
-            if (requested != uri || dev.lelonio.square.playback.OfflineMode.active.value) return@execute
+            if (requested !== request || dev.lelonio.square.playback.OfflineMode.active.value ||
+                expected != SignedInStreams.playbackScope()
+            ) return@execute
             val failure = runCatching {
                 if (uri.startsWith(YouTubeBackend.TRACK_PREFIX) && YouTubeVideoMode.wantsVideo(uri)) {
                     watchSource(id)
@@ -763,8 +768,8 @@ object YouTubeStreams {
                     info(id)
                 }
             }.exceptionOrNull()
-            if (failure != null && requested == uri && SignedInStreams.needsAccount(failure)) {
-                runCatching { prepareNext(uri) }
+            if (failure != null && requested === request && SignedInStreams.needsAccount(failure)) {
+                runCatching { prepareNext(uri, expected) }
             }
         }
     }
@@ -774,8 +779,6 @@ object YouTubeStreams {
         infos.remove(videoId)
         watched.remove(videoId)
     }
-
-    private const val INFO_TTL_MS = 60 * 60 * 1000L
 
     @Volatile
     private var initialised = false

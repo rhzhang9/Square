@@ -2,7 +2,6 @@ package dev.lelonio.square.backend.youtube
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.net.ConnectivityManager
 import android.provider.Settings
 import java.net.URI
 import kotlinx.serialization.Serializable
@@ -36,13 +35,10 @@ internal class AudioResume(
 internal class AudioResumeStore(context: Context, private val encrypted: SharedPreferences) {
     private val app = context.applicationContext
     private val boot by lazy { Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT) }
-    private val network: Long?
-        get() = app.getSystemService(ConnectivityManager::class.java)?.activeNetwork?.networkHandle
-
-    fun save(key: SignedStreamCache.Key, url: String, issuedAt: Long) {
+    fun save(key: SignedStreamCache.Key, url: String, issuedAt: Long, network: Long) {
         if (key.kind != SignedInStreams.Kind.AUDIO) return
         runCatching {
-            val entry = AudioResume(key.id, key.lowRate, url, issuedAt, boot, network ?: return)
+            val entry = AudioResume(key.id, key.lowRate, url, issuedAt, boot, network)
             if (entry.address(key) == null) return
             encrypted.edit().putString(KEY, Json.encodeToString(AudioResume.serializer(), entry)).apply()
         }
@@ -52,9 +48,9 @@ internal class AudioResumeStore(context: Context, private val encrypted: SharedP
         Json.decodeFromString(AudioResume.serializer(), it)
     }
 
-    fun restore(key: SignedStreamCache.Key, now: Long): String? = runCatching {
+    fun restore(key: SignedStreamCache.Key, now: Long, network: Long): String? = runCatching {
         val entry = read() ?: return null
-        if (entry.expired(now, boot, network ?: return null)) {
+        if (entry.expired(now, boot, network)) {
             clear()
             return null
         }
