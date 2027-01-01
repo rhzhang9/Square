@@ -67,8 +67,27 @@ object SignedInStreams {
 
     internal fun sessionChanged(store: AudioResumeStore? = null) = urls.changeSession(store)
 
-    fun cached(videoId: String, kind: Kind, lowRate: Boolean): String? =
-        if (available) urls.forPlayback(SignedStreamCache.Key(videoId, kind, lowRate)) else null
+    fun cached(videoId: String, kind: Kind, lowRate: Boolean): String? {
+        if (!available) return null
+        val key = SignedStreamCache.Key(videoId, kind, lowRate)
+        urls.forPlayback(key)?.let { return it }
+        return try {
+            urls.takeNext(key) { url, issued -> awaitReady(videoId, url, issued) }
+                ?.also { android.util.Log.i(TAG, "Next item metadata reused") }
+        } catch (_: IllegalStateException) {
+            // A speculative result can be stale. Fall back to a normal lookup.
+            null
+        }
+    }
+
+    /** Only metadata. No readiness probe, media connection or persistent write here. */
+    internal fun prepareNext(context: android.content.Context, videoId: String, lowRate: Boolean) {
+        if (!available) return
+        urls.prepareNext(SignedStreamCache.Key(videoId, Kind.AUDIO, lowRate)) {
+            loadUrl(context, videoId, Kind.AUDIO, lowRate, metadataOnly = true)
+        }
+        android.util.Log.i(TAG, "Next item metadata prepared")
+    }
 
     /** The URL of [kind] for [videoId], as the signed-in account; blocking. */
     fun url(
@@ -84,11 +103,22 @@ object SignedInStreams {
         }
     }
 
-    private fun loadUrl(context: android.content.Context, videoId: String, kind: Kind, lowRate: Boolean): String {
+    private fun loadUrl(
+        context: android.content.Context,
+        videoId: String,
+        kind: Kind,
+        lowRate: Boolean,
+        metadataOnly: Boolean = false,
+    ): String {
         val start = android.os.SystemClock.elapsedRealtime()
         val script = PlayerChallenges.script(context)
         val scriptReady = android.os.SystemClock.elapsedRealtime()
-        val response = player(videoId, script.signatureTimestamp)
+        val response = if (metadataOnly) {
+            // One metadata request at most. Leave fallbacks for an explicit selection.
+            tvPlayer(videoId, script.signatureTimestamp).also { check(it.playabilityStatus.status == "OK") }
+        } else {
+            player(videoId, script.signatureTimestamp)
+        }
         val issuedAt = android.os.SystemClock.elapsedRealtime()
         val formats = response.streamingData
         val chosen = when (kind) {
@@ -116,6 +146,7 @@ object SignedInStreams {
             PlayerChallenges.reset()
             throw failure
         }
+        if (metadataOnly) return url
         val resolved = android.os.SystemClock.elapsedRealtime()
         awaitReady(videoId, url, issuedAt)
         android.util.Log.i(

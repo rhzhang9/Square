@@ -147,6 +147,7 @@ object YouTubePlayerFactory {
         val mainSlot = MixerSlot()
         val tailSlot = MixerSlot(follows = mainSlot, initialFade = 0f).apply { held = true }
 
+        val resolver = YouTubeStreamResolver(app)
         val dataSources = ResolvingDataSource.Factory(
             // Files as well as the network: a kept song resolves to one on the
             // phone, which an HTTP source cannot open.
@@ -156,7 +157,7 @@ object YouTubePlayerFactory {
                     DefaultHttpDataSource.Factory(),
                 ),
             ),
-            YouTubeStreamResolver(host.context.applicationContext),
+            resolver,
         )
 
         fun buildPlayer(handleFocus: Boolean, slot: MixerSlot) =
@@ -201,13 +202,22 @@ object YouTubePlayerFactory {
                         if (isPlaying) prefetchNext()
                     }
 
+                    override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                        // A home or search radio may arrive after playback already began.
+                        if (exo.isPlaying && reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) prefetchNext()
+                    }
+
+                    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                        if (exo.isPlaying) prefetchNext()
+                    }
+
                     private fun prefetchNext() {
                         val next = exo.nextMediaItemIndex
                         if (next < 0 || next == exo.currentMediaItemIndex) return
                         val uri = exo.getMediaItemAt(next).mediaId
                         if (uri == prefetched || !uri.startsWith(YouTubeBackend.URI_SCHEME)) return
                         prefetched = uri
-                        YouTubeStreams.prefetch(uri)
+                        YouTubeStreams.prefetch(uri, resolver::prepareNext)
                     }
                 })
                 val fades = YouTubeFadeController(exo, crossfadeStore, mixer, mainSlot, tailSlot) {
@@ -418,6 +428,16 @@ object YouTubePlayerFactory {
 private class YouTubeStreamResolver(
     private val context: android.content.Context,
 ) : ResolvingDataSource.Resolver {
+
+    /** The existing anonymous lookup asked for an account. Only queue metadata is needed. */
+    fun prepareNext(uri: String) {
+        if (!uri.startsWith(YouTubeBackend.TRACK_PREFIX) || YouTubeVideoMode.wantsVideo(uri) ||
+            dev.lelonio.square.playback.OfflineMode.active.value ||
+            dev.lelonio.square.download.YouTubeDownloads.fileFor(context, uri) != null
+        ) return
+        val id = YouTubeBackend.videoIdOfUri(uri)
+        if (!SongCounterparts.wanted(id)) SignedInStreams.prepareNext(context, id, wantsLowRate())
+    }
 
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
         val uri = dataSpec.uri.toString()
@@ -716,15 +736,22 @@ object YouTubeStreams {
     }
 
     /** Asks ahead for what [uri] will need, so the next item starts at once. */
-    fun prefetch(uri: String) {
+    @Volatile private var requested: String? = null
+
+    fun prefetch(uri: String, prepareNext: (String) -> Unit) {
         val id = YouTubeBackend.videoIdOfUri(uri)
+        requested = uri
         prefetcher.execute {
-            runCatching {
+            if (requested != uri || dev.lelonio.square.playback.OfflineMode.active.value) return@execute
+            val failure = runCatching {
                 if (uri.startsWith(YouTubeBackend.TRACK_PREFIX) && YouTubeVideoMode.wantsVideo(uri)) {
                     watchSource(id)
                 } else {
                     info(id)
                 }
+            }.exceptionOrNull()
+            if (failure != null && requested == uri && SignedInStreams.needsAccount(failure)) {
+                runCatching { prepareNext(uri) }
             }
         }
     }

@@ -127,4 +127,33 @@ class PlaybackResolutionTest {
         assertNull(cache.get(next))
         assertEquals("new", cache.getOrLoad(audio) { "new" })
     }
+
+    @Test
+    fun queuedMetadataIsValidatedOnlyOnSelection() {
+        cache.prepareNext(audio) { "next" }
+        assertNull(cache.forPlayback(audio))
+        assertNull(cache.takeNext(audio.copy(id = "elsewhere")) { _, _ -> error("wrong song") })
+        now = 5000L
+        assertEquals("next", cache.takeNext(audio) { url, at ->
+            assertEquals("next", url)
+            assertEquals(0L, at)
+        })
+        assertEquals("next", cache.forPlayback(audio))
+        assertNull(cache.takeNext(audio) { _, _ -> error("consumed") })
+    }
+
+    @Test
+    fun staleAndRefusedQueueMetadataCannotBecomeAPlayableEntry() {
+        cache.prepareNext(audio) { "first" }
+        now += 600_000
+        assertNull(cache.takeNext(audio) { _, _ -> error("expired") })
+        cache.prepareNext(audio) { "second" }
+        cache.changeSession()
+        assertNull(cache.takeNext(audio) { _, _ -> error("signed out") })
+        cache.prepareNext(audio) { "third" }
+        assertThrows(IllegalStateException::class.java) {
+            cache.takeNext(audio) { _, _ -> error("refused") }
+        }
+        assertNull(cache.forPlayback(audio))
+    }
 }

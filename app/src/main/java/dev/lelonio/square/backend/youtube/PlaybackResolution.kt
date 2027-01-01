@@ -41,11 +41,46 @@ internal class SignedStreamCache(private val clock: () -> Long) {
     private data class Entry(val issuedAt: Long, val url: String)
 
     private val entries = linkedMapOf<Key, Entry>()
+    private var next: Pair<Key, Entry>? = null
     private var session = 0L
     private var resume: AudioResumeStore? = null
 
     @Synchronized
     fun forPlayback(key: Key): String? = get(key) ?: resume?.restore(key, clock())
+
+    /** Only one next item, held in memory. An unplayed suggestion never becomes the resume item. */
+    fun prepareNext(key: Key, metadata: () -> String) {
+        val startedIn = synchronized(this) {
+            if (get(key) != null) return
+            session
+        }
+        val entry = Entry(clock(), metadata())
+        synchronized(this) {
+            if (session == startedIn && get(key) == null) next = key to entry
+        }
+    }
+
+    fun takeNext(key: Key, checkReady: (String, Long) -> Unit): String? {
+        val (startedIn, entry) = synchronized(this) {
+            val value = next?.takeIf { it.first == key }?.second ?: return null
+            next = null
+            if (clock() - value.issuedAt >= 10 * 60_000L) return null
+            session to value
+        }
+        // Only the foreground request may check the resource.
+        checkReady(entry.url, entry.issuedAt)
+        synchronized(this) {
+            if (session != startedIn) return null
+            remember(key, entry, true)
+        }
+        return entry.url
+    }
+
+    private fun remember(key: Key, entry: Entry, persist: Boolean) {
+        entries[key] = entry
+        if (persist) resume?.save(key, entry.url, entry.issuedAt)
+        if (entries.size > 64) entries.remove(entries.keys.first())
+    }
 
     @Synchronized
     fun get(key: Key): String? {
@@ -64,15 +99,14 @@ internal class SignedStreamCache(private val clock: () -> Long) {
         val url = load()
         synchronized(this) {
             if (startedIn != session) throw IOException("Playback session changed")
-            entries[key] = Entry(issuedAt, url)
-            if (remember) resume?.save(key, url, issuedAt)
-            if (entries.size > 64) entries.remove(entries.keys.first())
+            remember(key, Entry(issuedAt, url), remember)
         }
         return url
     }
 
     @Synchronized
     fun forget(id: String) {
+        if (next?.first?.id == id) next = null
         entries.keys.removeAll { it.id == id }
         resume?.clear(id)
     }
@@ -80,6 +114,7 @@ internal class SignedStreamCache(private val clock: () -> Long) {
     @Synchronized
     fun changeSession(store: AudioResumeStore? = null) {
         session++
+        next = null
         entries.clear()
         resume?.clear()
         resume = store
