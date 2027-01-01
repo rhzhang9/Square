@@ -49,13 +49,8 @@ val rustTargets = mapOf(
 )
 
 /**
- * The release signing details, when there are any.
- *
- * Kept in `keystore.properties` beside the project and never committed: a
- * keystore in a repository is a keystore anyone can sign as you with. When the
- * file is absent — a fresh clone, or anyone building this who is not its
- * author — the release build falls back to the debug key, which is fine for
- * running it and useless for distributing it.
+ * Optional local release signing. CI builds unsigned APKs in an unprivileged
+ * job, then signs them on a fresh runner in the release environment.
  */
 val keystoreProperties = Properties().apply {
     val file = rootProject.file("keystore.properties")
@@ -123,15 +118,11 @@ android {
             isMinifyEnabled = false
         }
         release {
+            applicationIdSuffix = ".hw"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // The real key when there is one, the debug key otherwise — see
-            // keystoreProperties above. A build signed with the debug key runs
-            // and can be measured; it must never be the one handed to anyone,
-            // because every machine's debug key is the same well-known one.
             signingConfig = signingConfigs.findByName("release")
-                ?: signingConfigs.getByName("debug")
         }
 
         /**
@@ -165,12 +156,8 @@ android {
             // The glass's switches from adb, to measure one against the other
             // without a build each: see SquareApplication.
             buildConfigField("boolean", "GLASS_FLAGS", "true")
-            // The real key when there is one: a build signed with a different
-            // key than the copy already on the phone cannot replace it, and
-            // uninstalling first would take the login and the saved queue with
-            // it every time.
-            signingConfig = signingConfigs.findByName("release")
-                ?: signingConfigs.getByName("debug")
+            applicationIdSuffix = ".hw.dev"
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
