@@ -1,4 +1,4 @@
-# Square Fix development
+# Building Square HW
 
 This branch builds on Square 2.14.1 (version code 90). It includes the
 YouTube Music search fix for the CN region, partial search results when a
@@ -30,19 +30,21 @@ On Windows, use `gradlew.bat` in place of `./gradlew`.
 adb install -r app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
 ```
 
-This option enables only the arm64 debug variant, labels it **Square Fix**
+This option enables only the arm64 debug variant, labels it **Square HW**
 and uses package `dev.lelonio.square.debug`. The app has its own storage
 and login. Keep the same signing key for subsequent updates. A different
 key cannot update an existing installation.
 
-For changes to the native libraries, use the [full build](DEVELOPMENT.md#building)
-without `square.debugJniLibs`. That configuration uses the original package name.
+The local variant keeps the earlier Square Fix ID. Its application label is Square HW in all locales.
+Use the [full build](DEVELOPMENT.md#building) for native development and releases.
+That configuration uses the original package name `dev.lelonio.square`, so it cannot update a side-by-side install.
+Before distributing APKs, follow the [release source checklist](../THIRD_PARTY.md#release-checklist).
 
 ## Check the changes
 
 - Search for a song and an artist with the device region set to CN. A
   failed category should leave matches from the other categories visible.
 - On a device without AndroidX sandbox support, confirm that a signed-in
-  account can start playback directly in Square and advance the timeline.
+  account can start playback directly in Square HW and advance the timeline.
 - Pause during a retry. The player should stay paused on the same item.
   An account error should leave the queue in place until the user acts.

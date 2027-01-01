@@ -133,6 +133,8 @@ class Updater(context: Context) {
             .build()
 
         client.newCall(request).execute().use { response ->
+            // GitHub has no latest release until the fork publishes one.
+            if (response.code == 404) return null
             if (!response.isSuccessful) error("HTTP ${response.code}")
             val body = json.parseToJsonElement(response.body?.string().orEmpty()) as? JsonObject
                 ?: return null
@@ -352,7 +354,7 @@ class Updater(context: Context) {
     companion object {
         private const val TAG = "Updater"
 
-        const val REPO = "Lelonio/Square"
+        const val REPO = "rhzhang9/Square"
 
         /** Told apart from a network failure so the UI can offer the way out. */
         const val REASON_PERMISSION = "permission"

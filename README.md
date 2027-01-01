@@ -1,35 +1,46 @@
-<p align="center">
-  <img src="docs/square.png" width="112" alt="">
-</p>
+# Square HW
 
-<h1 align="center">Square</h1>
+An independent Android fork of [Square by Lelonio and contributors](https://github.com/Lelonio/Square).
+Square HW focuses on YouTube Music search and native playback on devices where the system WebView lacks AndroidX JavaScript sandbox support.
 
-<p align="center">
-  An unofficial Android music client for Spotify Premium and YouTube Music,
-  built in Liquid Glass.
-</p>
+> **Modified by [rhzhang9](https://github.com/rhzhang9) on 2027-01-02.**
+> Based on [Square 2.14.1 at d4a6243](https://github.com/Lelonio/Square/tree/d4a624329d7c83d0f444a03d1c2f678595d9e5d8).
+> Distributed under [GPL-3.0-or-later](LICENSE). The [lyrics view](app/src/main/java/dev/lelonio/square/ui/player/LyricsView.kt)
+> retains [AGPL-3.0](app/src/main/assets/licenses/AGPL-3.0.txt). See [third-party notices and source records](THIRD_PARTY.md).
 
-<p align="center">
-  <a href="https://github.com/Lelonio/Square/releases/latest"><img src="https://img.shields.io/github/v/release/Lelonio/Square?label=release" alt="Latest release"></a>
-  <a href="https://github.com/Lelonio/Square/releases"><img src="https://img.shields.io/github/downloads/Lelonio/Square/total" alt="Downloads"></a>
-  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84" alt="Android 8.0 or later">
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Lelonio/Square" alt="Licence"></a>
-</p>
+[Build Square HW](docs/square-fix.md) · [Fork releases](https://github.com/rhzhang9/Square/releases) · [Licence](#licence)
 
-<p align="center">
-  <a href="#download"><b>Download</b></a> ·
-  <a href="#features"><b>Features</b></a> ·
-  <a href="#first-launch"><b>First launch</b></a> ·
-  <a href="#faq"><b>FAQ</b></a> ·
-  <a href="https://t.me/+-XDmbFwz7uBkMjc0"><b>Telegram community</b></a> ·
-  <a href="docs/DEVELOPMENT.md"><b>Building</b></a>
-</p>
+## Changes in this fork
 
-| Player | Lyrics | Effects |
-| :---: | :---: | :---: |
-| ![The player](docs/screenshots/player-2.png) | ![Synced lyrics](docs/screenshots/lyrics-2.png) | ![The effects panel](docs/screenshots/effects-2.png) |
-| **Artist** | **Album** | **Glass settings** |
-| ![An artist's page](docs/screenshots/artist-2.png) | ![An album](docs/screenshots/album-2.png) | ![The glass settings](docs/screenshots/glass-3.png) |
+| Area | Behaviour |
+| --- | --- |
+| Search | YouTube Music can infer the region when it rejects the CN parameter. Successful categories stay visible if another request fails. |
+| Playback | On Android 10 or later, if AndroidX reports no JavaScript sandbox support, a private isolated process runs QuickJS. Audio stays in the native player. |
+| Queue | An account error leaves the current song selected. Other playback errors have a limited retry budget. Pausing cancels pending retries. |
+| Installation | The optional arm64 build keeps the existing Square Fix package and data when signed with the same key. |
+| Attribution | Settings → About lists the fork, original authors, source code and offline licence texts. |
+
+## Download and build
+
+Use the [Square HW releases page](https://github.com/rhzhang9/Square/releases) for published builds.
+If no APK is listed, follow the [build guide](docs/square-fix.md).
+Upstream Square packages have their own signing identity. Keep your installed app and its data if Android reports a signature mismatch.
+
+Development happens on [`dev/square-fix`](https://github.com/rhzhang9/Square/tree/dev/square-fix).
+The fork keeps `master` for upstream sync. Target pull requests for Square HW at `rhzhang9/Square:dev/square-fix`.
+
+## First launch
+
+Choose a music source in the app. Spotify playback requires Premium.
+YouTube Music availability depends on your account, network and the service.
+The isolated engine may take a few seconds to initialise on the first play.
+
+## Disclaimer
+
+Square HW is maintained independently from Lelonio, Huawei, Spotify and Google.
+It inherits Square's unofficial integrations. The services have their own terms and may change or restrict access.
+Review the [upstream disclaimer](https://github.com/Lelonio/Square#disclaimer) before use.
+The code licences grant no rights to music, album art, service accounts or trademarks.
 
 ## Features
 
@@ -39,9 +50,8 @@
   settings. Home, search, the library and the player work the same on both.
 - **Spotify**: your own account, with its playlists, library and Connect
   devices. Needs Premium.
-- **YouTube Music**: the whole catalogue and the music videos, with no account
-  needed. Sign in with Google to bring in your playlists, albums and followed
-  artists.
+- **YouTube Music**: search and browse without signing in. Some tracks require
+  an eligible signed-in account. Sign in to see your library and playlists.
 
 ### Two Spotify players
 
@@ -132,92 +142,6 @@
   Russian, Turkish, Hindi, Korean, Japanese, Vietnamese and Simplified Chinese,
   chosen independently of the phone's own.
 
-## Download
-
-[![Get it on Orion Store](https://raw.githubusercontent.com/RookieEnough/Orion-Store/refs/heads/main/assets/orion-badge.png)](https://rookieenough.github.io/Orion-Data/redirect.html?id=square)
-
-Or
-
-Download the APK from the [latest release](https://github.com/Lelonio/Square/releases/latest)
-and install it. Square needs Android 8.0 or later.
-
-- `arm64-v8a`: almost every phone from the last few years.
-- `armeabi-v7a`: older phones with a 32-bit processor. No Soloist.
-- `universal`: works on both, if you are not sure. It is larger.
-
-Square updates itself: it checks for new releases and installs them from the
-settings. It is not on the Play Store and cannot be; see the
-[disclaimer](#disclaimer).
-
-<details>
-<summary><b>The first minutes after installing are slower</b></summary>
-
-Android takes a while to optimise a freshly installed app, and until it does
-the interface is noticeably slower. To do it straight away, open the app once
-and give it a few seconds, then run this with the phone connected:
-
-```bash
-adb shell cmd package compile -m speed-profile -f dev.lelonio.square
-```
-
-Run before the app has been opened, the command finds nothing to compile.
-
-</details>
-
-## First launch
-
-Square first asks where the music should come from. You can change it later in
-the settings.
-
-- **YouTube Music** plays straight away. Signing in with Google, from the
-  settings, is optional.
-- **Spotify** needs a Premium account, and signing in is all: Square reads and
-  changes everything through Spotify's own services. A free app of your own in
-  Spotify's developer dashboard is optional, in the settings: Square then also
-  asks Spotify's Web API when one of those services fails.
-
-## FAQ
-
-**Square does not appear in Android Auto.**
-Android Auto only lists apps installed from the Play Store. Turn on "Unknown
-sources" in Android Auto's developer settings and Square shows up.
-
-**Can I use a free Spotify account?**
-No. A free account can sign in, but Spotify only streams to a client like this
-one with Premium. YouTube Music works with no account at all.
-
-**Soloist is not offered in the settings.**
-Soloist runs only on 64-bit phones. Install the `arm64-v8a` or the universal
-APK; the `armeabi-v7a` one has no Soloist.
-
-**YouTube Music search works, but songs do not play.**
-YouTube changes how its streams are served every so often. Update to the
-latest release, which is usually where the fix is.
-
-## Disclaimer
-
-Square is not affiliated with, endorsed by or connected to Spotify or Google.
-Both sources are used on terms they do not offer: Square re-implements
-Spotify's protocol, which Spotify's Terms of Service forbid, and reads YouTube
-Music through the private endpoints its own web client uses. It cannot be
-published on the Play Store, and you use it at your own risk. There is no
-warranty of any kind; see the licence.
-
-## Help and feedback
-
-- **Telegram community**: [join Square | Community](https://t.me/+-XDmbFwz7uBkMjc0) for questions, feedback, bug reports and feature requests.
-- **Release announcements**: [Square | Official](https://t.me/SquareAppOfficial) automatically shares new APKs and release notes from GitHub.
-- **Questions** (how something works, how to set it up): [Discussions, Q&A](https://github.com/Lelonio/Square/discussions/categories/q-a)
-- **Ideas and requests**: [Discussions, Ideas](https://github.com/Lelonio/Square/discussions/categories/ideas)
-- **Something broken**: [open an issue](https://github.com/Lelonio/Square/issues/new/choose). If the app closed or froze, attach a report from Settings → About → Save a report.
-
-The same two links are in the app, under Settings → About.
-
-## Support
-
-Square is free and has no ads. If it is useful to you, you can support its
-development on [Ko-fi](https://ko-fi.com/lelonio).
-
 ## Credits
 
 | Project | Licence | How it is used |
@@ -229,7 +153,7 @@ development on [Ko-fi](https://ko-fi.com/lelonio).
 | [lossless.wtf](https://lossless.wtf) | n/a | Synced lyrics timed to the word, asked first on both sources. |
 | [LrcLib](https://lrclib.net) | n/a | Synced lyrics for the YouTube Music source, over its open API. |
 | [Spicy Lyrics](https://github.com/Spikerko/spicy-lyrics) | AGPL-3.0 | The lyrics animation, ported to Compose by [@donutnotnut](https://github.com/donutnotnut) in [#50](https://github.com/Lelonio/Square/discussions/50). |
-| [Bungee](https://github.com/kupix/bungee) | MPL-2.0 | Time stretching, fetched at build time. |
+| [Bungee](https://github.com/bungee-audio-stretch/bungee) | MPL-2.0 | Time stretching, fetched at build time. |
 | [liquid_glass_widgets](https://github.com/sdegenaar/liquid_glass_widgets) | MIT | The iOS 27 glass material, its shaders translated from Flutter, built on Tim Lehmann's liquid_glass_renderer. |
 | [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) | Apache-2.0 | The glass material; the catalog components are copied with their notice. |
 | [Phosphor Icons](https://phosphoricons.com) | MIT | Every icon in the app. |
@@ -238,30 +162,22 @@ development on [Ko-fi](https://ko-fi.com/lelonio).
 | [ebur128](https://github.com/sdroege/ebur128) | MIT | Loudness of local files, so they play at the level of the streamed tracks. |
 | librespot-java | Apache-2.0 | The listening-event format, re-implemented from its `EventService` rather than copied. |
 | [go-librespot](https://github.com/devgianlu/go-librespot) and [go-librespot-termux](https://github.com/SEKY443/go-librespot-termux) | GPL-3.0 | The remote sleep timer's command and state fields, the check on truncated audio keys, and how Spotify's DJ is resolved and voiced (the session service, `client-tts`, the narration metadata), re-implemented from their findings rather than copied. |
+| [QuickJS Kotlin](https://github.com/dokar3/quickjs-kt/tree/v1.1.5) | Apache-2.0 | Isolated script fallback with QuickJS and c-vector (MIT). |
+| [Jellyfin Media3 FFmpeg decoder](https://github.com/jellyfin/jellyfin-androidx-media/tree/af9ee4e26b2045e3ea6f2ebf4a18ac8ebfeae396) | GPL-3.0 | Native decoder and its Android bridge. |
+
+For the original project and its community, see [Lelonio/Square](https://github.com/Lelonio/Square).
+You can [support the original developer](https://ko-fi.com/lelonio).
 
 ## Building from source
 
-Requirements, build steps, signing, the architecture and notes on the code are
-in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-
-For the separate arm64 test app on this branch, see
-[Building Square Fix](docs/square-fix.md).
+- [Full toolchain and signing](docs/DEVELOPMENT.md#building)
+- [Optional side-by-side build and smoke checks](docs/square-fix.md)
+- [Release sources, licence texts and third-party attributions](THIRD_PARTY.md)
 
 ## Licence
 
-GPL-3.0-or-later. See [LICENSE](LICENSE).
-
-The lyrics view,
-[`LyricsView.kt`](app/src/main/java/dev/lelonio/square/ui/player/LyricsView.kt),
-is ported from Spicy Lyrics and stays under AGPL-3.0, combined with the rest as
-section 13 of both licences allows.
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=lelonio%2Fsquare&type=date&legend=top-left">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=lelonio/square&type=date&theme=dark&legend=top-left" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=lelonio/square&type=date&legend=top-left" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=lelonio/square&type=date&legend=top-left" />
- </picture>
-</a>
+Square HW carries forward [GPL-3.0-or-later](LICENSE) with the original copyright and warranty notices.
+[`LyricsView.kt`](app/src/main/java/dev/lelonio/square/ui/player/LyricsView.kt) was ported by
+[@donutnotnut](https://github.com/donutnotnut) from Spicy Lyrics and remains under
+[AGPL-3.0](app/src/main/assets/licenses/AGPL-3.0.txt). Section 13 of both licences allows the combination.
+The respective third-party licences continue to apply to their components.
