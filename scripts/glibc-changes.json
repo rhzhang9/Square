@@ -1,0 +1,36 @@
+{
+  "libsqld.so": [
+    {
+      "offset": 67316,
+      "original": "010000d4",
+      "packaged": "a0048092"
+    }
+  ],
+  "libsqc.so": [
+    {
+      "offset": 548684,
+      "original": "010000d4",
+      "packaged": "a0048092"
+    },
+    {
+      "offset": 785352,
+      "original": "010000d4",
+      "packaged": "a0048092"
+    },
+    {
+      "offset": 975600,
+      "original": "010000d4",
+      "packaged": "a0048092"
+    },
+    {
+      "offset": 983912,
+      "original": "461980d2",
+      "packaged": "461e80d2"
+    },
+    {
+      "offset": 1469056,
+      "original": "2f6574632f7265736f6c762e636f6e66",
+      "packaged": "2f70726f632f73656c662f6377642f72"
+    }
+  ]
+}
