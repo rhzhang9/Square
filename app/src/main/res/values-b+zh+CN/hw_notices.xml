@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hw_fork_title">Square HW</string>
+    <string name="hw_fork_credit">Square HW 是由 rhzhang9 独立维护的 Square 分支，采用 GPL-3.0-or-later 许可证。原版 Square 由 Lelonio 开发。</string>
+    <string name="hw_source_code">查看 Square HW 源代码</string>
+    <string name="hw_original_project">原版 Square 开发者</string>
+    <string name="hw_repository">Square HW 的 GitHub 仓库</string>
+    <string name="hw_upstream_telegram">原版 Square 的 Telegram 社区</string>
+    <string name="hw_upstream_discussions">原版 Square 的 GitHub 讨论区</string>
+    <string name="hw_lyrics_credit">歌词视图（LyricsView.kt）由 @donutnotnut 将 Spicy Lyrics 移植到 Compose，保留 AGPL-3.0 许可证。</string>
+    <string name="hw_read_licences">阅读随应用附带的许可证全文</string>
+    <string name="hw_licence_list">许可证文件</string>
+    <string name="hw_licence_unavailable">无法打开随应用附带的许可证。</string>
+</resources>

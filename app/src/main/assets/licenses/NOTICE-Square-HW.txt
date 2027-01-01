@@ -1,0 +1,28 @@
+Square HW
+
+On 2027-01-02, rhzhang9 modified Square 2.14.1 by Lelonio and contributors.
+The fork changes YouTube Music search, playback recovery, script runtime
+selection, the optional side-by-side build, project links and notices.
+
+Original project
+https://github.com/Lelonio/Square/tree/d4a624329d7c83d0f444a03d1c2f678595d9e5d8
+
+Fork source
+https://github.com/rhzhang9/Square/tree/dev/square-fix
+
+Square HW carries forward GPL-3.0-or-later. LyricsView.kt, a port of
+Spicy Lyrics by @donutnotnut, remains under AGPL-3.0. See section 13
+of both licences. Other components retain their own terms.
+See GPL-3.0.txt and AGPL-3.0.txt for the terms and warranty disclaimers.
+
+The fork includes the QuickJS Kotlin binding 1.1.5 (Apache-2.0), QuickJS
+and c-vector (MIT). Their texts are in LICENSE-quickjs-kt.txt,
+LICENSE-quickjs.txt and LICENSE-c-vector.txt.
+
+Bungee v2.4.24 (MPL-2.0) source
+https://github.com/bungee-audio-stretch/bungee/tree/746833f68a574d997ec50443e7cfd2d37b026302
+
+The arm64 runtime includes modified GNU C Library components inherited
+from Square. See LGPL-2.1.txt and Debian-libc6.txt for their terms.
+Source records, build notes and additional third-party credits
+https://github.com/rhzhang9/Square/blob/dev/square-fix/THIRD_PARTY.md
