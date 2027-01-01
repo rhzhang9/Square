@@ -2325,6 +2325,15 @@ private fun YouTubeQualitySection() {
 @Composable
 private fun UpdateRow(onNeedsPermission: (Updater.State.Available) -> Unit) {
     val context = LocalContext.current
+    if (!Updater.supportsInPlaceUpdates(context.packageName)) {
+        val uriHandler = LocalUriHandler.current
+        ActionRow(
+            stringResource(R.string.hw_release_link),
+            destructive = false,
+            icon = PhosphorIcons.Regular.ArrowUpRight,
+        ) { uriHandler.openUri("$HW_REPOSITORY_URL/releases") }
+        return
+    }
     val updater = remember(context) {
         (context.applicationContext as dev.lelonio.square.SquareApplication).updater
     }

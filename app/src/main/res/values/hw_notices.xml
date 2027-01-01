@@ -5,6 +5,7 @@
     <string name="hw_source_code">View Square HW source code</string>
     <string name="hw_original_project">Original Square developer</string>
     <string name="hw_repository">Square HW on GitHub</string>
+    <string name="hw_release_link">View Square HW releases (separate installation)</string>
     <string name="hw_upstream_telegram">Original Square community on Telegram</string>
     <string name="hw_upstream_discussions">Original Square discussions on GitHub</string>
     <string name="hw_lyrics_credit">The lyrics view (LyricsView.kt) is a Compose port of Spicy Lyrics by @donutnotnut and remains under AGPL-3.0.</string>
