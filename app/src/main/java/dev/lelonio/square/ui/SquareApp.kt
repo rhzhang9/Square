@@ -1253,11 +1253,14 @@ fun SquareApp(
     // How far the player is open, 0 to 1. A value rather than a destination:
     // see NowPlayingSheet for why the player stopped being a route.
     val expand = remember { Animatable(if (preferences.playerWasOpen()) 1f else 0f) }
-    // The player between shut and open is the heaviest thing on screen: on a
-    // mid-range phone the screen is held at 60 Hz for it; see FrameRate.
+    val playerCovering by remember(expand) { derivedStateOf { expand.value > 0.5f } }
     LaunchedEffect(expand) {
-        androidx.compose.runtime.snapshotFlow { expand.value > 0.003f && expand.value < 0.997f }
-            .collect { dev.lelonio.square.ui.perf.FrameRate.hold("player", it) }
+        try {
+            snapshotFlow { expand.value > 0.003f && expand.value < 0.997f }
+                .collect { dev.lelonio.square.ui.perf.FrameRate.hold("player", it) }
+        } finally {
+            dev.lelonio.square.ui.perf.FrameRate.hold("player", false)
+        }
     }
 
     // Open and standing still. Derived rather than read straight, so what
@@ -1888,7 +1891,7 @@ fun SquareApp(
                 // the way up is never told the drag is over, and stood there until
                 // back was answered. So it is put down here, going and again once the
                 // bars are gone, in case the finger pulled it on in between.
-                val barsGone = chrome <= 0.01f
+                val barsGone by remember(bars) { derivedStateOf { chrome <= 0.01f } }
                 LaunchedEffect(chromeHidden, barsGone) {
                     if (expand.value > 0f && expand.value < 1f) expand.animateTo(0f)
                 }
@@ -2031,7 +2034,7 @@ fun SquareApp(
                     // Back from a tab other than the first goes to the first, and is
                     // made like a tap on it; not while the player is over the page.
                     val tabBack: (() -> Unit)? =
-                        if (expand.value > 0.5f) null else ({ navController.switchTab(Routes.HOME) })
+                        if (playerCovering) null else ({ navController.switchTab(Routes.HOME) })
                     NavHost(
                         navController,
                         startDestination = Routes.HOME,
@@ -2175,25 +2178,19 @@ fun SquareApp(
                                         seed.uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.TRACK_PREFIX) ||
                                             seed.uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.VIDEO_PREFIX)
                                         )
-                                    if (seed == null || !youtube) {
+                                    if (seed == null || !youtube || offlineNow || player == null) {
                                         onPlay(tracks, index, null, false, trendingLabel, 0L)
                                     } else {
-                                        // A song picked from YouTube's shelves plays
-                                        // on into its radio, as YouTube Music does:
-                                        // the shelf in its own order was the same
-                                        // dozen songs every time, and none of them
-                                        // new (#180). The shelf itself when the
-                                        // radio is slow or will not come.
+                                        // Start on tap. The queue can arrive later, as in search.
+                                        onPlay(listOf(seed), 0, viewModel.stationFor(seed.uri), true, radioOf(seed.name), 0L)
                                         scope.launch {
                                             val radio = kotlinx.coroutines.withTimeoutOrNull(3_000L) {
                                                 viewModel.radioFor(seed.uri)
-                                            }.orEmpty()
-                                            if (radio.isEmpty()) {
-                                                onPlay(tracks, index, null, false, trendingLabel, 0L)
-                                                return@launch
+                                            }.orEmpty().filterNot { it.uri == seed.uri }
+                                            // Never start a second time or append to a newer selection.
+                                            if (player.mediaItemCount == 1 && player.currentMediaItem?.mediaId == seed.uri) {
+                                                onEnqueueAll(radio.ifEmpty { tracks.drop(index + 1) })
                                             }
-                                            val queue = listOf(seed) + radio.filterNot { it.uri == seed.uri }
-                                            onPlay(queue, 0, viewModel.stationFor(seed.uri), true, radioOf(seed.name), 0L)
                                         }
                                     }
                                 },
@@ -2499,7 +2496,7 @@ fun SquareApp(
                         composable(Routes.SETTINGS) {
                             TabPage(
                                 Routes.SETTINGS,
-                                back = if (expand.value > 0.5f) null else ({ navController.closeSettings() }),
+                                back = if (playerCovering) null else ({ navController.closeSettings() }),
                                 blocksWhileMoving = true,
                             ) {
                             SettingsScreen(
@@ -2557,9 +2554,6 @@ fun SquareApp(
                             // it, and the last one registered is the one the
                             // system asks: back closed the page underneath and
                             // left the player standing over nothing (#25).
-                            val playerCovering by remember {
-                                derivedStateOf { expand.value > 0.5f }
-                            }
                             androidx.activity.compose.BackHandler(
                                 enabled = hasPreviousPage && !playerCovering,
                             ) { viewModel.popPage() }
@@ -2808,7 +2802,7 @@ fun SquareApp(
                 // until the process dies.
                 // Faded out *and* taken out: a transparent bar still swallows
                 // the taps meant for the page underneath it.
-                if (chrome > 0.01f) Box(
+                if (!barsGone) Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         // Sideways, no wider than a phone held upright: a bar
@@ -3683,7 +3677,7 @@ fun SquareApp(
                     )
                 }
 
-                if (playback.hasItem && chrome > 0.01f) {
+                if (playback.hasItem && !barsGone) {
                     Box(Modifier.fillMaxSize().graphicsLayer { alpha = chrome.coerceIn(0f, 1f) }) {
                     NowPlayingSheet(
                         progress = expand,

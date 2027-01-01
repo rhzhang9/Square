@@ -44,8 +44,10 @@ object FrameRate {
             apply()
         }
 
-    /** Whether the plain film stands in for glass while things move; off, see SquareApplication. */
-    var liteEnabled by androidx.compose.runtime.mutableStateOf(false)
+    /** Skip live glass captures during transitions on older Huawei devices. The settled style is unchanged. */
+    var liteEnabled by androidx.compose.runtime.mutableStateOf(
+        Build.MANUFACTURER.equals("HUAWEI", ignoreCase = true) && Build.VERSION.SDK_INT <= 32,
+    )
 
     /** Dev builds: a diagnosis switch, from adb; see SquareApplication. */
     var diag by androidx.compose.runtime.mutableStateOf("")

@@ -556,7 +556,7 @@ fun Modifier.liquidGlass(
         "nopageglass" -> inPage
         else -> false
     }
-    val config = if (diagOff || dev.lelonio.square.ui.perf.FrameRate.glassLite && dev.lelonio.square.ui.perf.FrameRate.liteEnabled) {
+    val config = if (diagOff || dev.lelonio.square.ui.perf.FrameRate.liteEnabled && dev.lelonio.square.ui.perf.FrameRate.glassLite) {
         config.copy(style = GlassStyle.TRANSPARENT)
     } else {
         config
@@ -577,11 +577,8 @@ fun Modifier.liquidGlass(
         config.style != GlassStyle.BLUR && applyEdgeEffects
     // Made smaller while a page travels: a reflection in motion shows no
     // detail, and each of its passes costs a quarter as much.
-    val travelScale = if (dev.lelonio.square.ui.perf.FrameRate.pageTravel) {
-        dev.lelonio.square.ui.perf.FrameRate.travelScale
-    } else {
-        1f
-    }
+    val scaleDuringTravel = dev.lelonio.square.ui.perf.FrameRate.travelScale
+    val travelScale = if (scaleDuringTravel != 1f && dev.lelonio.square.ui.perf.FrameRate.pageTravel) scaleDuringTravel else 1f
     val resolutionScale = (if (upstreamCapable) 1f else backdropScale.coerceIn(0.05f, 1f)) * travelScale
     // A surface that names its own condition (the tab bar, mid-fold) still
     // obeys the app-wide one: either reason to hold the last capture is enough.

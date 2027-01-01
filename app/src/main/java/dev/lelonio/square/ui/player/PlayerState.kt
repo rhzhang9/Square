@@ -306,10 +306,11 @@ fun rememberQueue(player: Player?): State<List<QueueEntry>> {
             // app throwing it away (#30).
             val from = (current - QUEUE_HISTORY).coerceAtLeast(0)
             queue.value = (from until player.mediaItemCount).map { index ->
-                val metadata = player.getMediaItemAt(index).mediaMetadata
+                val item = player.getMediaItemAt(index)
+                val metadata = item.mediaMetadata
                 QueueEntry(
                     index = index,
-                    uri = player.getMediaItemAt(index).mediaId,
+                    uri = item.mediaId,
                     title = metadata.title?.toString().orEmpty(),
                     artist = dev.lelonio.square.playback.artistOf(metadata),
                     isCurrent = index == current,
