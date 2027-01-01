@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import dev.lelonio.square.playback.NetworkWatch
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -63,20 +64,28 @@ internal class YouTubePlaybackErrorListener(
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        SignedInStreams.forget()
         handler.removeCallbacksAndMessages(null)
+        val item = player.currentMediaItem ?: return
+        val id = item.mediaId
+        // Retitling a video can change mediaId while the opening URI stays the same.
+        // Invalidate even if the failed seek was made while paused.
+        val base = item.localConfiguration?.uri?.toString()?.substringBefore('#') ?: id
+        for (source in setOf(base, id)) {
+            val videoId = YouTubeBackend.videoIdOfUri(source)
+            SignedInStreams.forget(videoId)
+            YouTubeStreams.forget(videoId)
+        }
         if (!player.playWhenReady) {
             recovery.reset()
             return
         }
-        val id = player.currentMediaItem?.mediaId ?: return
         val causes = generateSequence<Throwable>(error) { it.cause }
         val accountError = causes.firstOrNull {
-            it is SignedInStreams.SignInRequired || it is SignedInStreams.Refused
+            it is SignedInStreams.SignInRequired || it is SignedInStreams.Refused ||
+                it is YouTubeAvailability.Unavailable
         }
         val retry = recovery.schedule(id, player.currentMediaItemIndex, error, accountError != null)
         if (retry != null) {
-            YouTubeStreams.forget(YouTubeBackend.videoIdOfUri(id))
             android.util.Log.w("SquareYT", "Playback failed (${error.errorCodeName}), retry in ${retry.delayMs} ms")
             handler.postDelayed({
                 if ((player as? ExoPlayer)?.isReleased == true || !player.playWhenReady) return@postDelayed
@@ -92,6 +101,7 @@ internal class YouTubePlaybackErrorListener(
         // and wait for an explicit retry or a new selection.
         player.pause()
         when (accountError) {
+            is YouTubeAvailability.Unavailable -> toast(R.string.youtube_area_unavailable)
             is SignedInStreams.SignInRequired -> toast(R.string.youtube_sign_in_required)
             is SignedInStreams.Refused -> YouTubePlaybackNotice.show(id, causes.any { it is MissingPlaybackEngine })
             else -> toast(R.string.youtube_playback_failed)
@@ -116,6 +126,11 @@ internal class YouTubePlaybackErrorListener(
 object YouTubePlayerFactory {
 
     fun create(host: PlaybackHost): Player {
+        val app = host.context.applicationContext
+        CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            if (SignedInStreams.available) PlayerChallenges.warmFromDisk(app)
+        }
+
         fun loadControl() = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 30_000,
@@ -133,6 +148,7 @@ object YouTubePlayerFactory {
         val mainSlot = MixerSlot()
         val tailSlot = MixerSlot(follows = mainSlot, initialFade = 0f).apply { held = true }
 
+        val resolver = YouTubeStreamResolver(app)
         val dataSources = ResolvingDataSource.Factory(
             // Files as well as the network: a kept song resolves to one on the
             // phone, which an HTTP source cannot open.
@@ -142,7 +158,7 @@ object YouTubePlayerFactory {
                     DefaultHttpDataSource.Factory(),
                 ),
             ),
-            YouTubeStreamResolver(host.context.applicationContext),
+            resolver,
         )
 
         fun buildPlayer(handleFocus: Boolean, slot: MixerSlot) =
@@ -175,13 +191,34 @@ object YouTubePlayerFactory {
                             ?.let(YouTubeBackend::videoIdOfUri)
                             ?.takeIf(SongCounterparts::wanted)
                             ?.let { video -> SongCounterparts.known(video)?.let { retitle(exo, video, it) } }
-                        // The next one asked for now, while this one plays.
+                        prefetched = null
+                        if (exo.isPlaying) prefetchNext()
+                    }
+
+                    // On the first item prepare() may run before play(). Wait until the
+                    // current track starts so its resolution has the network to itself.
+                    private var prefetched: String? = null
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        if (isPlaying) prefetchNext()
+                    }
+
+                    override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                        // A home or search radio may arrive after playback already began.
+                        if (exo.isPlaying && reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) prefetchNext()
+                    }
+
+                    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                        if (exo.isPlaying) prefetchNext()
+                    }
+
+                    private fun prefetchNext() {
                         val next = exo.nextMediaItemIndex
-                        if (next >= 0 && exo.playWhenReady) {
-                            exo.getMediaItemAt(next).mediaId
-                                .takeIf { it.startsWith(YouTubeBackend.URI_SCHEME) }
-                                ?.let(YouTubeStreams::prefetch)
-                        }
+                        if (next < 0 || next == exo.currentMediaItemIndex) return
+                        val uri = exo.getMediaItemAt(next).mediaId
+                        if (uri == prefetched || !uri.startsWith(YouTubeBackend.URI_SCHEME)) return
+                        prefetched = uri
+                        YouTubeStreams.prefetch(uri, resolver::prepareNext)
                     }
                 })
                 val fades = YouTubeFadeController(exo, crossfadeStore, mixer, mainSlot, tailSlot) {
@@ -288,7 +325,7 @@ object YouTubePlayerFactory {
             error: java.io.IOException,
             wasCanceled: Boolean,
         ) {
-            android.util.Log.w(TAG, "load error ${loadEventInfo.uri.host}: ${error.message}")
+            android.util.Log.w(TAG, "load error=${error.javaClass.simpleName} canceled=$wasCanceled")
         }
 
         override fun onAudioSinkError(
@@ -393,33 +430,23 @@ private class YouTubeStreamResolver(
     private val context: android.content.Context,
 ) : ResolvingDataSource.Resolver {
 
-    /**
-     * Asked without an account, and again as the account where YouTube will
-     * only play the song to one; see SignedInStreams.
-     */
-    override fun resolveDataSpec(dataSpec: DataSpec): DataSpec = try {
-        resolveAnonymously(dataSpec)
-    } catch (error: Exception) {
-        if (!SignedInStreams.needsAccount(error)) throw error
-        val base = dataSpec.uri.toString().substringBefore('#')
-        val kind = when (dataSpec.uri.fragment) {
-            PART_VIDEO -> SignedInStreams.Kind.VIDEO
-            PART_AUDIO -> SignedInStreams.Kind.AUDIO
-            else -> if (YouTubeVideoMode.wantsVideo(base)) SignedInStreams.Kind.MUXED else SignedInStreams.Kind.AUDIO
-        }
-        val id = YouTubeBackend.videoIdOfUri(base)
-        val url = try {
-            SignedInStreams.url(context, id, kind, wantsLowRate())
-        } catch (refused: SignedInStreams.SignInRequired) {
-            throw refused
-        } catch (refused: Exception) {
-            android.util.Log.w("SquareYTSignedIn", "Signed-in playback failed: ${refused.javaClass.simpleName}")
-            throw SignedInStreams.Refused(id, refused)
-        }
-        dataSpec.withUri(android.net.Uri.parse(url))
+    /** The existing anonymous lookup asked for an account. Only queue metadata is needed. */
+    fun prepareNext(uri: String, expected: SignedStreamCache.Scope) {
+        if (!uri.startsWith(YouTubeBackend.TRACK_PREFIX) || YouTubeVideoMode.wantsVideo(uri) ||
+            dev.lelonio.square.playback.OfflineMode.active.value ||
+            dev.lelonio.square.download.YouTubeDownloads.fileFor(context, uri) != null
+        ) return
+        val id = YouTubeBackend.videoIdOfUri(uri)
+        if (!SongCounterparts.wanted(id)) SignedInStreams.prepareNext(context, id, wantsLowRate(), expected)
     }
 
-    private fun resolveAnonymously(dataSpec: DataSpec): DataSpec {
+    override fun resolveDataSpec(dataSpec: DataSpec): DataSpec = try {
+        resolve(dataSpec)
+    } catch (cancelled: InterruptedException) {
+        throw java.io.InterruptedIOException("Playback request cancelled").apply { initCause(cancelled) }
+    }
+
+    private fun resolve(dataSpec: DataSpec): DataSpec {
         val uri = dataSpec.uri.toString()
         if (!uri.startsWith(YouTubeBackend.TRACK_PREFIX) && !uri.startsWith(YouTubeBackend.VIDEO_PREFIX)) {
             return dataSpec
@@ -442,13 +469,49 @@ private class YouTubeStreamResolver(
             return dataSpec.withUri(android.net.Uri.fromFile(kept))
         }
 
-        // NewPipe holds its downloader in a static, and every extractor reads it
-        // at construction: without this the first resolve dies on "downloader is
-        // null". Done here rather than at startup so a session that never plays
-        // a YouTube track never builds one.
-        YouTubeStreams.ensureNewPipe()
-
         val songId = YouTubeBackend.videoIdOfUri(base)
+        val kind = playbackKind(part, video)
+        val lowRate = wantsLowRate()
+        val started = android.os.SystemClock.elapsedRealtime()
+        val cached = SignedInStreams.cached(songId, kind, lowRate)
+        var route = if (cached == null) "anonymous" else "cache"
+        val url = resolvePlaybackUrl(
+            cached, SignedInStreams.available,
+            anonymous = { resolveAnonymously(base, songId, part, video, lowRate) },
+            areaUnavailable = YouTubeAvailability::checkBlocking,
+            account = {
+                // Preparation can start while the anonymous request is in flight.
+                SignedInStreams.cached(songId, kind, lowRate)?.let {
+                    route = "cache"
+                    return@resolvePlaybackUrl it
+                }
+                route = "account"
+                android.util.Log.i("SquareYT", "anonymous fallback afterMs=${android.os.SystemClock.elapsedRealtime() - started}")
+                try {
+                    SignedInStreams.url(context, songId, kind, lowRate, remember = part == null && !video)
+                } catch (cancelled: InterruptedException) {
+                    throw cancelled
+                } catch (changed: PlaybackNetworkChanged) {
+                    throw changed
+                } catch (refused: SignedInStreams.SignInRequired) {
+                    throw refused
+                } catch (unavailable: YouTubeAvailability.Unavailable) {
+                    android.util.Log.i("SquareYT", "Service reported area unavailable")
+                    throw unavailable
+                } catch (refused: Exception) {
+                    android.util.Log.w("SquareYTSignedIn", "Signed-in playback failed: ${refused.javaClass.simpleName}")
+                    throw SignedInStreams.Refused(songId, refused)
+                }
+            },
+        )
+        val elapsed = android.os.SystemClock.elapsedRealtime() - started
+        android.util.Log.i("SquareYT", "route=$route offset=${dataSpec.position > 0} resolveMs=$elapsed")
+        // Preserve the extractor's requested byte position and length.
+        return dataSpec.withUri(android.net.Uri.parse(url))
+    }
+
+    private fun resolveAnonymously(base: String, songId: String, part: String?, video: Boolean, lowRate: Boolean): String {
+        YouTubeStreams.ensureNewPipe()
         // A song watched rather than heard is its official video, sound and
         // all; see YouTubeStreams.watchSource. A video is already itself.
         val watching = part != null || video
@@ -479,7 +542,7 @@ private class YouTubeStreamResolver(
                 .firstOrNull()?.content
                 ?: info.videoStreams.filter { !it.content.isNullOrEmpty() }.maxByOrNull { it.height }?.content
                 ?: error("nessun video per $videoId")
-            return dataSpec.withUri(android.net.Uri.parse(picture))
+            return picture
         }
 
         // With the video showing, one of YouTube's muxed streams: those are the
@@ -508,13 +571,13 @@ private class YouTubeStreamResolver(
                 .sortedWith(
                     compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {
                         it.format == org.schabi.newpipe.extractor.MediaFormat.M4A
-                    }.thenBy { if (wantsLowRate()) it.averageBitrate else -it.averageBitrate },
+                    }.thenBy { if (lowRate) it.averageBitrate else -it.averageBitrate },
                 )
                 .firstOrNull()
                 ?.content
             ?: error("nessuna traccia audio per $videoId")
 
-        return dataSpec.withUri(android.net.Uri.parse(url))
+        return url
     }
 
     /** Whether the lower rate is wanted now; see PreferencesStore.youtubeQuality. */
@@ -614,9 +677,6 @@ private class VideoAwareSourceFactory(
     }
 }
 
-private const val PART_VIDEO = "video"
-private const val PART_AUDIO = "audio"
-
 /** Past this a phone screen shows no difference, and the data plan does. */
 private const val MAX_VIDEO_HEIGHT = 1080
 
@@ -624,8 +684,8 @@ private const val MAX_VIDEO_HEIGHT = 1080
 object YouTubeStreams {
     const val WATCH_URL = "https://www.youtube.com/watch?v="
 
-    private val infos = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, StreamInfo>>()
-    private val watched = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Pair<String, StreamInfo>>>()
+    private val infos = java.util.concurrent.ConcurrentHashMap<String, StreamInfoEntry<StreamInfo>>()
+    private val watched = java.util.concurrent.ConcurrentHashMap<String, StreamInfoEntry<Pair<String, StreamInfo>>>()
     private val locks = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
     /** One fetch per key at a time: the two halves of a video ask at once. */
@@ -638,11 +698,14 @@ object YouTubeStreams {
      */
     fun info(videoId: String): StreamInfo = synchronized(lockFor(videoId)) {
         val now = android.os.SystemClock.elapsedRealtime()
-        infos[videoId]?.takeIf { now - it.first < INFO_TTL_MS }?.let { return it.second }
+        val network = NetworkWatch.defaultNetworkHandle
+        infos[videoId]?.onNetwork(network, now)?.let { return it }
         ensureNewPipe()
         val fresh = StreamInfo.getInfo(ServiceList.YouTube, "$WATCH_URL$videoId")
-        infos[videoId] = now to fresh
-        if (infos.size > 64) infos.entries.minByOrNull { it.value.first }?.let { infos.remove(it.key) }
+        if (network != null && network == NetworkWatch.defaultNetworkHandle) {
+            infos[videoId] = StreamInfoEntry(now, network, fresh)
+            if (infos.size > 64) infos.entries.minByOrNull { it.value.created }?.let { infos.remove(it.key) }
+        }
         fresh
     }
 
@@ -655,7 +718,8 @@ object YouTubeStreams {
      */
     fun watchSource(songId: String): Pair<String, StreamInfo> = synchronized(lockFor("watch:$songId")) {
         val now = android.os.SystemClock.elapsedRealtime()
-        watched[songId]?.takeIf { now - it.first < INFO_TTL_MS }?.let { return it.second }
+        val network = NetworkWatch.defaultNetworkHandle
+        watched[songId]?.onNetwork(network, now)?.let { return it }
         val song = info(songId)
         val chosen = runCatching { OfficialVideos.forSong(songId, song) }.getOrNull()
             ?.let { id ->
@@ -676,7 +740,10 @@ object YouTubeStreams {
                     .getOrNull()
             }
             ?: (songId to song)
-        watched[songId] = now to chosen
+        if (network != null && network == NetworkWatch.defaultNetworkHandle) {
+            watched[songId] = StreamInfoEntry(now, network, chosen)
+            if (watched.size > 64) watched.entries.minByOrNull { it.value.created }?.let { watched.remove(it.key) }
+        }
         chosen
     }
 
@@ -685,15 +752,26 @@ object YouTubeStreams {
     }
 
     /** Asks ahead for what [uri] will need, so the next item starts at once. */
-    fun prefetch(uri: String) {
+    @Volatile private var requested: Any? = null
+
+    internal fun prefetch(uri: String, prepareNext: (String, SignedStreamCache.Scope) -> Unit) {
         val id = YouTubeBackend.videoIdOfUri(uri)
+        val request = Any()
+        val expected = SignedInStreams.playbackScope()
+        requested = request
         prefetcher.execute {
-            runCatching {
+            if (requested !== request || dev.lelonio.square.playback.OfflineMode.active.value ||
+                expected != SignedInStreams.playbackScope()
+            ) return@execute
+            val failure = runCatching {
                 if (uri.startsWith(YouTubeBackend.TRACK_PREFIX) && YouTubeVideoMode.wantsVideo(uri)) {
                     watchSource(id)
                 } else {
                     info(id)
                 }
+            }.exceptionOrNull()
+            if (failure != null && requested === request && SignedInStreams.needsAccount(failure)) {
+                runCatching { prepareNext(uri, expected) }
             }
         }
     }
@@ -703,8 +781,6 @@ object YouTubeStreams {
         infos.remove(videoId)
         watched.remove(videoId)
     }
-
-    private const val INFO_TTL_MS = 60 * 60 * 1000L
 
     @Volatile
     private var initialised = false

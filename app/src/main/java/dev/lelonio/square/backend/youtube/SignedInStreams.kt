@@ -3,9 +3,9 @@ package dev.lelonio.square.backend.youtube
 import com.metrolist.innertube.YouTube
 import com.metrolist.innertube.models.YouTubeClient
 import com.metrolist.innertube.models.response.PlayerResponse
+import dev.lelonio.square.playback.NetworkWatch
 import java.net.URLDecoder
 import java.net.URLEncoder
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -18,13 +18,9 @@ import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 /**
  * Streams for the songs YouTube will only play to someone signed in.
  *
- * Every stream is asked for without an account, which is what keeps the
- * listener's account out of the playback requests; and for nearly every song
- * that is all it takes. A few, explicit records above all, answer "please sign
- * in" to any client that has no account, and played nothing: the player sat at
- * --:-- with no word of why. Those are asked for again here as the signed-in
- * account, through the client of YouTube's TV app, which takes the account's
- * cookie and needs no proof-of-origin token.
+ * A new track starts anonymously. If that fails with an account challenge or
+ * a generic unplayable response, playback can ask again in the active session.
+ * Subsequent opens of that same stream can reuse the resulting address.
  *
  * What it answers is enciphered as on the website: the signature, and the
  * parameter YouTube throttles a stream by, are both undone by running the
@@ -32,8 +28,8 @@ import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
  */
 object SignedInStreams {
 
-    /** What to ask for: the sound, the picture alone, or both in one file. */
-    enum class Kind { AUDIO, VIDEO, MUXED }
+    /** The audio half of an MV must not borrow a standalone song's cached track. */
+    enum class Kind { AUDIO, VIDEO_AUDIO, VIDEO, MUXED }
 
     /** Thrown when a song needs an account and none is signed in; see YouTubePlayerFactory. */
     class SignInRequired(videoId: String) : java.io.IOException("$videoId plays only when signed in")
@@ -46,7 +42,9 @@ object SignedInStreams {
     class Refused(videoId: String, cause: Throwable) :
         java.io.IOException("$videoId could not be played signed in: ${cause.message}", cause)
 
-    private val urls = ConcurrentHashMap<String, Pair<Long, String>>()
+    private val urls = SignedStreamCache({ NetworkWatch.defaultNetworkHandle }) {
+        android.os.SystemClock.elapsedRealtime()
+    }
 
     /**
      * Whether [error], from asking without an account, is YouTube asking for
@@ -68,24 +66,76 @@ object SignedInStreams {
 
     val available: Boolean get() = YouTube.cookie != null
 
-    /**
-     * Forgets the addresses kept, after one failed to play: kept, it would be
-     * handed out again for the hour, and the song could not be tried afresh.
-     */
-    fun forget() = urls.clear()
+    fun forget(videoId: String) = urls.forget(videoId)
+
+    internal fun updateSession(store: AudioResumeStore? = null, update: () -> Unit) =
+        urls.changeSession(store, update)
+
+    internal fun playbackScope() = urls.scope()
+
+    internal fun sessionGeneration() = urls.scope().session
+
+    fun cached(videoId: String, kind: Kind, lowRate: Boolean): String? {
+        if (kind != Kind.AUDIO || !available) return null
+        val key = SignedStreamCache.Key(videoId, kind, lowRate)
+        urls.forPlayback(key)?.let { return it }
+        return try {
+            urls.takeNext(key) { url, issued -> awaitReady(videoId, url, issued) }
+                ?.also { android.util.Log.i(TAG, "Next item metadata reused") }
+        } catch (_: IllegalStateException) {
+            // A speculative result can be stale. Fall back to a normal lookup.
+            null
+        }
+    }
+
+    /** Only metadata. No readiness probe, media connection or persistent write here. */
+    internal fun prepareNext(
+        context: android.content.Context,
+        videoId: String,
+        lowRate: Boolean,
+        expected: SignedStreamCache.Scope,
+    ) {
+        if (!available) return
+        val prepared = urls.prepareNext(SignedStreamCache.Key(videoId, Kind.AUDIO, lowRate), expected) {
+            loadUrl(context, videoId, Kind.AUDIO, lowRate, preparation = expected)
+        }
+        if (prepared) android.util.Log.i(TAG, "Next item metadata prepared")
+    }
 
     /** The URL of [kind] for [videoId], as the signed-in account; blocking. */
-    fun url(context: android.content.Context, videoId: String, kind: Kind, lowRate: Boolean): String {
+    fun url(
+        context: android.content.Context,
+        videoId: String,
+        kind: Kind,
+        lowRate: Boolean,
+        remember: Boolean = false,
+    ): String {
         if (!available) throw SignInRequired(videoId)
-        val key = "$videoId|$kind|$lowRate"
-        val now = android.os.SystemClock.elapsedRealtime()
-        urls[key]?.takeIf { now - it.first < URL_TTL_MS }?.let { return it.second }
+        return urls.getOrLoad(SignedStreamCache.Key(videoId, kind, lowRate), remember) {
+            loadUrl(context, videoId, kind, lowRate)
+        }
+    }
+
+    private fun loadUrl(
+        context: android.content.Context,
+        videoId: String,
+        kind: Kind,
+        lowRate: Boolean,
+        preparation: SignedStreamCache.Scope? = null,
+    ): String {
+        val start = android.os.SystemClock.elapsedRealtime()
         val script = PlayerChallenges.script(context)
-        val response = player(videoId, script.signatureTimestamp)
+        val scriptReady = android.os.SystemClock.elapsedRealtime()
+        val response = if (preparation != null) {
+            // One metadata request at most. Leave fallbacks for an explicit selection.
+            tvPlayer(videoId, script.signatureTimestamp, preparation).also { check(it.playabilityStatus.status == "OK") }
+        } else {
+            player(videoId, script.signatureTimestamp)
+        }
         val issuedAt = android.os.SystemClock.elapsedRealtime()
         val formats = response.streamingData
         val chosen = when (kind) {
-            Kind.AUDIO -> formats?.adaptiveFormats.orEmpty()
+            Kind.AUDIO, Kind.VIDEO_AUDIO -> formats?.adaptiveFormats.orEmpty()
                 .filter { it.isAudio && it.isOriginal }
                 // AAC before Opus, as for every other stream; see the resolver.
                 .sortedWith(
@@ -104,17 +154,21 @@ object SignedInStreams {
         } ?: error("no ${kind.name.lowercase()} stream for $videoId signed in")
         val url = try {
             urlOf(context, script, chosen)
+        } catch (cancelled: InterruptedException) {
+            // Media3 interrupted the caller on a skip. The runtime is still usable.
+            throw cancelled
         } catch (failure: Exception) {
             // A fresh engine next time: one that failed may be in any state.
             PlayerChallenges.reset()
             throw failure
         }
+        if (preparation != null) return url
+        val resolved = android.os.SystemClock.elapsedRealtime()
         awaitReady(videoId, url, issuedAt)
-        urls[key] = now to url
-        if (urls.size > 64) urls.entries.minByOrNull { it.value.first }?.let { urls.remove(it.key) }
         android.util.Log.i(
             TAG,
-            "$videoId played signed in through $workingName (${kind.name.lowercase()}, itag ${chosen.itag})",
+            "signed ${kind.name.lowercase()} scriptMs=${scriptReady - start} playerMs=${issuedAt - scriptReady} " +
+                "resolveMs=${resolved - issuedAt} readyMs=${android.os.SystemClock.elapsedRealtime() - resolved}",
         )
         return url
     }
@@ -131,12 +185,18 @@ object SignedInStreams {
     private fun player(videoId: String, timestamp: Int): PlayerResponse {
         val refusals = mutableListOf<String>()
         val tv = runCatching { tvPlayer(videoId, timestamp) }
-            .onFailure { refusals += "TV: ${it.message}" }
+            .onFailure {
+                if (it is InterruptedException) throw it
+                refusals += "TV: ${it.message}"
+            }
             .getOrNull()
         val tvStatus = tv?.playabilityStatus
         if (tv != null && tvStatus?.status == "OK" && tv.streamingData != null) {
-            workingName = "TVHTML5 (Samsung)"
             return tv
+        }
+        // The same regional refusal can otherwise be repeated across all clients.
+        if (tvStatus?.status == "UNPLAYABLE" && YouTubeAvailability.checkBlocking()) {
+            throw YouTubeAvailability.Unavailable()
         }
         if (tv != null) refusals += "TV: ${tvStatus?.status} ${tvStatus?.reason.orEmpty()}"
         for (client in CLIENTS) {
@@ -145,7 +205,6 @@ object SignedInStreams {
             }.getOrNull()
             val status = response?.playabilityStatus
             if (response != null && status?.status == "OK" && response.streamingData != null) {
-                workingName = client.clientName
                 if (refusals.isNotEmpty()) android.util.Log.i(TAG, "$videoId refused first: ${refusals.joinToString(" / ")}")
                 return response
             }
@@ -167,7 +226,10 @@ object SignedInStreams {
             val code = runCatching {
                 val request = Request.Builder().url(url).header("Range", "bytes=0-1").build()
                 http.newCall(request).execute().use { it.code }
-            }.getOrElse { return }
+            }.getOrElse {
+                if (it is InterruptedException) throw it
+                return
+            }
             if (code != 403) return
             val waited = android.os.SystemClock.elapsedRealtime() - issuedAt
             if (waited > READY_WAIT_MS) error("$videoId still refused after $waited ms")
@@ -176,7 +238,11 @@ object SignedInStreams {
     }
 
     /** The player answer of YouTube's TV app, signed in; see [player]. */
-    private fun tvPlayer(videoId: String, timestamp: Int): PlayerResponse {
+    private fun tvPlayer(
+        videoId: String,
+        timestamp: Int,
+        preparation: SignedStreamCache.Scope? = null,
+    ): PlayerResponse {
         val locale = YouTube.locale
         val body = JSONObject()
             .put(
@@ -223,6 +289,9 @@ object SignedInStreams {
                 YouTube.pageId?.takeIf { it.isNotBlank() }?.let { header("X-Goog-PageId", it) }
             }
             .build()
+        // Check after constructing the immutable request. A session switch during
+        // preparation must not send the previous queue's ID under the new account.
+        if (preparation != null) check(preparation == urls.scope())
         val text = http.newCall(request).execute().use { response ->
             if (!response.isSuccessful) error("HTTP ${response.code}")
             response.body?.string() ?: error("empty answer")
@@ -250,10 +319,6 @@ object SignedInStreams {
             hash("SAPISID3PHASH", cookies["__Secure-3PAPISID"]),
         ).takeIf { it.isNotEmpty() }?.joinToString(" ")
     }
-
-    /** The name of the client that last played something, for the log. */
-    @Volatile
-    private var workingName: String? = null
 
     private val http = okhttp3.OkHttpClient.Builder()
         .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
@@ -327,9 +392,6 @@ object SignedInStreams {
     }
 
     private val THROTTLE = Regex("""([?&])n=[^&]*""")
-
-    /** As long as the anonymous answers are kept; the addresses last for hours. */
-    private const val URL_TTL_MS = 60 * 60 * 1000L
 
     private const val MAX_VIDEO_HEIGHT = 1080
 

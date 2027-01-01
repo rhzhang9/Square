@@ -85,7 +85,6 @@ fun Modifier.pressable(
     // Tied to the dip instead of animated on its own, so the two cannot come
     // apart on a fast tap.
     val travel = (1f - pressedScale).coerceAtLeast(0.0001f)
-    val tint = ((1f - scale.value) / travel).coerceIn(0f, 1f) * 0.10f
 
     return this
         .graphicsLayer {
@@ -98,6 +97,8 @@ fun Modifier.pressable(
             } else {
                 Modifier.drawWithContent {
                     drawContent()
+                    // Observe press animation in the draw phase, not in the owning row.
+                    val tint = ((1f - scale.value) / travel).coerceIn(0f, 1f) * 0.10f
                     if (tint > 0f) {
                         drawOutline(
                             outline = shape.createOutline(size, layoutDirection, this),

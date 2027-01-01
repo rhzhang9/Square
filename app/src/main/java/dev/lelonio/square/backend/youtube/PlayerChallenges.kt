@@ -49,10 +49,34 @@ object PlayerChallenges {
 
     private var script: Script? = null
     private var scriptCheckedAt = 0L
+    private val scriptLock = Any()
 
-    /** The current player script; its version looked up at most once an hour. */
+    /**
+     * Prepare only an existing private cache file, on a worker. No network,
+     * credentials, track or stream needed. Playback still checks the current
+     * version and will prepare a different one if the site changed.
+     */
     @Synchronized
-    fun script(context: Context): Script {
+    internal fun warmFromDisk(context: Context) {
+        if (android.os.Build.VERSION.SDK_INT < 29 || JavaScriptSandbox.isSupported()) return
+        if (prepared != null && isolate?.isAlive == true) return
+        val cached = File(context.cacheDir, "yt-player").listFiles()
+            ?.singleOrNull { it.isFile && CACHED_SCRIPT.matches(it.name) } ?: return
+        val started = android.os.SystemClock.elapsedRealtime()
+        try {
+            val code = cached.readText()
+            val timestamp = TIMESTAMP.find(code)?.groupValues?.get(1)?.toIntOrNull() ?: return
+            prepare(isolate(context), Script(cached.nameWithoutExtension, code, timestamp))
+            android.util.Log.i(TAG, "Local runtime ready in ${android.os.SystemClock.elapsedRealtime() - started} ms")
+        } catch (error: Exception) {
+            // A discarded file or refused service bind must not break a later play.
+            reset()
+            android.util.Log.w(TAG, "Local warm-up skipped: ${error.javaClass.simpleName}")
+        }
+    }
+
+    /** Let the version check and player request overlap local runtime startup. */
+    fun script(context: Context): Script = synchronized(scriptLock) {
         val now = android.os.SystemClock.elapsedRealtime()
         script?.takeIf { now - scriptCheckedAt < SCRIPT_TTL_MS }?.let { return it }
         val id = currentPlayerId()
@@ -66,7 +90,7 @@ object PlayerChallenges {
             }
         val timestamp = TIMESTAMP.find(code)?.groupValues?.get(1)?.toInt()
             ?: error("no signature timestamp in player $id")
-        return Script(id, code, timestamp).also {
+        Script(id, code, timestamp).also {
             script = it
             scriptCheckedAt = now
         }
@@ -139,7 +163,10 @@ object PlayerChallenges {
     }
 
     private fun isolate(context: Context): ScriptRuntime {
-        isolate?.let { return it }
+        isolate?.let {
+            if (it.isAlive) return it
+            reset()
+        }
         val engine = newRuntime(context)
         try {
             initialize(context, engine)
@@ -182,6 +209,7 @@ object PlayerChallenges {
         }
 
     private val PLAYER_ID = Regex("""player\\?/([0-9a-f]{8})""")
+    private val CACHED_SCRIPT = Regex("""[0-9a-f]{8}\.js""")
     private val TIMESTAMP = Regex("""signatureTimestamp:(\d+)""")
 
     private const val USER_AGENT =

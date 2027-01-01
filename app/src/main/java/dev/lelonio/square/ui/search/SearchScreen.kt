@@ -288,7 +288,12 @@ fun SearchScreen(
             }
 
             state.results.isEmpty -> item(contentType = "status") {
-                StatusBox { Message(stringResource(R.string.no_results_for, state.query)) }
+                StatusBox {
+                    Message(
+                        if (state.youtubeAreaUnavailable) stringResource(R.string.youtube_area_unavailable)
+                        else stringResource(R.string.no_results_for, state.query),
+                    )
+                }
             }
 
             else -> {
@@ -342,6 +347,17 @@ fun SearchScreen(
                 val tracks = state.results.tracks
                     .filterNot { it.uri in shownAbove }
                     .let { if (all) it.take(TOP_RESULTS) else it }
+
+                if ((all || kind == Kind.TRACKS) && state.youtubeAreaUnavailable && state.results.tracks.isEmpty()) {
+                    item(contentType = "status") {
+                        Box(
+                            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Message(stringResource(R.string.youtube_area_unavailable))
+                        }
+                    }
+                }
 
                 if ((all || kind == Kind.TRACKS) && tracks.isNotEmpty()) {
                     item(contentType = "section") { SectionTitle(stringResource(R.string.tracks)) }

@@ -129,7 +129,7 @@ fun FloatingMiniPlayer(
     // detector and the click below.
     val glow = remember(scope) { InteractiveHighlight(animationScope = scope) }
 
-    PreloadFlyingCover(state.artworkUrl)
+    if (!dev.lelonio.square.ui.perf.DeviceTier.slidePlayer) PreloadFlyingCover(state.artworkUrl)
     val locals = androidx.compose.runtime.currentCompositionLocalContext
     androidx.compose.runtime.SideEffect {
         PlayerMorph.locals = locals

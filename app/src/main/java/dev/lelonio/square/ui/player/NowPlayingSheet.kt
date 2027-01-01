@@ -112,8 +112,13 @@ fun NowPlayingSheet(
     }
 
     val host = LocalView.current
+    val slide = dev.lelonio.square.ui.perf.DeviceTier.slidePlayer
     SideEffect {
-        PlayerMorph.progress = { progress.value }
+        PlayerMorph.progress = if (slide) {
+            { if (expandedVisible) 1f else 0f }
+        } else {
+            { progress.value }
+        }
         // What the window's corners are rounded to, so that the player on its
         // way, or held by a finger, is rounded as the phone itself is.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -163,6 +168,25 @@ fun NowPlayingSheet(
         }
         val keep = dev.lelonio.square.ui.perf.DeviceTier.midRange &&
             dev.lelonio.square.ui.perf.FrameRate.keepPlayer && warmed
+        // Move one full-size layer. The cover, controls and underlying glass
+        // keep their geometry and do not capture a new backdrop on each frame.
+        if (slide) {
+            if (expandedVisible || keep) {
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        val f = progress.value.coerceIn(0f, 1f)
+                        translationY = size.height * (1f - f)
+                        alpha = if (f <= 0.001f) 0f else 1f
+                    }.drawBehind { drawRect(PlayerMorph.tone) },
+                ) {
+                    background()
+                    androidx.compose.runtime.CompositionLocalProvider(LocalGlassFrozen provides glassHeld) {
+                        expandedContent()
+                    }
+                }
+            }
+            return@Box
+        }
         if (expandedVisible || keep) {
             Box(
                 Modifier

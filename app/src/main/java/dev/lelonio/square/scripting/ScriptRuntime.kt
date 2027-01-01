@@ -15,6 +15,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 internal interface ScriptRuntime : Closeable {
+    val isAlive: Boolean get() = true
     fun evaluateJavaScriptAsync(source: String): Future<String>
 }
 
@@ -24,6 +25,11 @@ internal class LocalScriptRuntime(context: Context) : ScriptRuntime {
     private val app = context.applicationContext
     private val worker = Executors.newSingleThreadExecutor()
     private val connected = CompletableFuture<IScriptRuntime>()
+    // An already completed future cannot become exceptional if Android later
+    // reclaims the isolated process. Check the binder before reusing it.
+    override val isAlive: Boolean
+        get() = !connected.isDone || runCatching { connected.getNow(null)?.asBinder()?.isBinderAlive == true }
+            .getOrDefault(false)
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             connected.complete(IScriptRuntime.Stub.asInterface(service))

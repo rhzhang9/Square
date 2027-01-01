@@ -102,9 +102,11 @@ fun YouTubeLoginScreen(account: YouTubeAccount, onDone: () -> Unit) {
         completing = true
 
         scope.launch {
-            YouTube.cookie = cookie
-            YouTube.visitorData = visitorData
-            YouTube.dataSyncId = dataSyncId
+            SignedInStreams.updateSession {
+                YouTube.cookie = cookie
+                YouTube.visitorData = visitorData
+                YouTube.dataSyncId = dataSyncId
+            }
 
             fun keep(name: String) {
                 webViewHolder[0]?.apply {

@@ -366,7 +366,6 @@ fun PlayerScreen(
     videoFileId: String? = null,
     /** Whether the listener has asked to watch rather than listen. */
     videoMode: Boolean = false,
-    onOpenWebPlayer: (() -> Unit)? = null,
     onToggleVideo: () -> Unit = {},
     reverb: Float,
     onSpeed: (Float) -> Unit,
@@ -914,7 +913,7 @@ fun PlayerScreen(
             // The cover travelling here from the pill, or back: upright only,
             // where the picture it is bound for is this one. Under the picture,
             // and under a Canvas, so either takes over from it where it lands.
-            val coverFlies = !sideways && !djSpeaking
+            val coverFlies = !sideways && !djSpeaking && !dev.lelonio.square.ui.perf.DeviceTier.slidePlayer
             androidx.compose.runtime.SideEffect { PlayerMorph.coverFlies = coverFlies }
             if (coverFlies) {
                 val pictureUrl = coverHeroUrl
@@ -1830,17 +1829,6 @@ fun PlayerScreen(
                                     speedLabel(state.speed),
                                     style = MaterialTheme.typography.labelLarge,
                                 )
-                            }
-                        }
-                        if (onOpenWebPlayer != null && !panelOpen && !sideways) {
-                            LiquidButton(
-                                onClick = onOpenWebPlayer,
-                                backdrop = upperBackdrop,
-                                contentHeight = 40.dp,
-                                contentPadding = 16.dp,
-                            ) {
-                                Icon(PhosphorIcons.Regular.YoutubeLogo, null, Modifier.size(20.dp))
-                                Text(stringResource(R.string.youtube_web_play), style = MaterialTheme.typography.labelLarge)
                             }
                         }
                         androidx.compose.animation.AnimatedVisibility(

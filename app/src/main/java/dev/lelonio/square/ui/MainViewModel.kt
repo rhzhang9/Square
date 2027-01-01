@@ -12,6 +12,7 @@ import dev.lelonio.square.backend.BackendId
 import dev.lelonio.square.backend.HomeChip
 import dev.lelonio.square.backend.HomeRow
 import dev.lelonio.square.backend.SearchLabels
+import dev.lelonio.square.backend.youtube.YouTubeAvailability
 import dev.lelonio.square.backend.youtube.YouTubeSearchException
 import dev.lelonio.square.R
 import dev.lelonio.square.data.Catalog
@@ -89,6 +90,11 @@ import java.util.concurrent.ConcurrentHashMap
 private const val COVER_SONGS = 12
 
 private const val COUNT_OPENED_AFTER_MS = 750L
+
+// A failed YouTube song request can still leave artist or video hits. A retry
+// must be able to fetch songs even if the separate area check was inconclusive.
+internal fun SearchResults.canCacheSearch(backend: BackendId): Boolean =
+    !isEmpty && (backend != BackendId.YOUTUBE_MUSIC || tracks.isNotEmpty())
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -1870,6 +1876,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val loadingMore: Boolean = false,
         /** Set once a page comes back with nothing new to add. */
         val exhausted: Boolean = false,
+        /** YouTube Music can return artists and videos even when its songs are unavailable. */
+        val youtubeAreaUnavailable: Boolean = false,
     )
 
     private val _search = MutableStateFlow(SearchState())
@@ -1896,7 +1904,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun onSearchQuery(query: String) {
         val backend = container.activeBackend
-        _search.value = _search.value.copy(query = query)
+        _search.value = _search.value.copy(query = query, youtubeAreaUnavailable = false)
         searchJob?.cancel()
 
         searchMoreJob?.cancel()
@@ -1973,7 +1981,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // would otherwise land on top of the newer one.
                     currentCoroutineContext().ensureActive()
                     searchOffset = SEARCH_PAGE
-                    if (!results.isEmpty) searchCache[key] = asked to results
                     _search.value = _search.value.copy(
                         loading = false,
                         results = results,
@@ -1981,6 +1988,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         loadingMore = false,
                         exhausted = results.isEmpty,
                     )
+                    if (results.canCacheSearch(backend.id)) searchCache[key] = asked to results
+                    // The optional area check only supplies a message for the visible results.
+                    val unavailable = backend.id == BackendId.YOUTUBE_MUSIC && results.tracks.isEmpty() &&
+                        !dev.lelonio.square.playback.OfflineMode.active.value && YouTubeAvailability.unavailableInArea()
+                    currentCoroutineContext().ensureActive()
+                    if (unavailable && _search.value.query == query && container.activeBackend == backend) {
+                        _search.value = _search.value.copy(youtubeAreaUnavailable = true)
+                    }
                 }
                 .onFailure {
                     // A cancelled search is not a failed one. Every keystroke
@@ -4823,6 +4838,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         return attributes to mix
     }
 
+    private suspend fun explainMissingArtistSongs(uri: String) {
+        if (!uri.startsWith(dev.lelonio.square.backend.youtube.YouTubeBackend.ARTIST_PREFIX)) return
+        if (dev.lelonio.square.playback.OfflineMode.active.value || !YouTubeAvailability.unavailableInArea()) return
+        currentCoroutineContext().ensureActive()
+        val page = _playlist.value
+        if (page.uri == uri && page.tracks.isEmpty() && page.error == null && !page.loading) {
+            _playlist.value = page.copy(error = string(R.string.youtube_area_unavailable))
+        }
+    }
+
     fun openPlaylist(playlist: CatalogPlaylist) {
         // Read again on every page: a file copied to the phone since the last
         // one should be found the next time its playlist is opened.
@@ -5120,6 +5145,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                     loading = false,
                                 ),
                             )
+                            if (artistPage.topSongs.isEmpty()) explainMissingArtistSongs(playlist.uri)
                         }
                         return@launch
                     }
@@ -5145,6 +5171,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     followKept(playlist.uri, tracks)
                     if (isActive && _playlist.value.uri == playlist.uri) {
                         publishPlaylist(base.copy(tracks = tracks, loading = false))
+                        if (youtube != null && kind == DetailKind.ARTIST && tracks.isEmpty()) {
+                            explainMissingArtistSongs(playlist.uri)
+                        }
                     }
                 } else if (kind == DetailKind.ARTIST) {
                     val page = loadArtist(playlist.uri, base.name.ifEmpty { playlist.name })

@@ -20,6 +20,11 @@ import android.os.Build
 object DeviceTier {
     val midRange: Boolean by lazy { forced() ?: !flagship() }
 
+    // On these devices the moving glass and cover can cost several frames per draw.
+    val slidePlayer: Boolean by lazy {
+        Build.MANUFACTURER.equals("HUAWEI", ignoreCase = true) && Build.VERSION.SDK_INT <= 32 && midRange
+    }
+
     /**
      * Dev builds: the tier forced from adb, to measure one phone as the other,
      * from the app's next start: `setprop debug.square.tier mid` or `high`.

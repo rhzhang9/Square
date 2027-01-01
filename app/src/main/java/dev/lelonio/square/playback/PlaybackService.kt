@@ -8,6 +8,7 @@ import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import dev.lelonio.square.auth.SpotifyOAuth
 import dev.lelonio.square.auth.TokenStore
+import dev.lelonio.square.backend.youtube.SignedInStreams
 import dev.lelonio.square.data.CatalogTrack
 import dev.lelonio.square.data.PlaybackStore
 import dev.lelonio.square.backend.spotify.licenseUrl
@@ -139,8 +140,47 @@ class PlaybackService : MediaLibraryService() {
 
     private var autoplayInFlight = false
     private var lastAutoplayTrackUri: String? = null
+    private val radioQueue = RadioQueue(scope)
+
+    /** Start from the installed queue so backgrounding the activity cannot drop the next songs. */
+    private fun fillRadio() {
+        radioQueue.cancel()
+        if (playerKind != PlayerKind.YOUTUBE || OfflineMode.active.value) return
+        val owner = player
+        val item = owner.currentMediaItem ?: return
+        val extras = item.mediaMetadata.extras ?: return
+        val request = extras.getLong(RadioQueue.EXTRA_REQUEST)
+        if (request == 0L) return
+        val at = owner.currentMediaItemIndex
+        val seed = item.mediaId
+        val station = extras.getString(dev.lelonio.square.ui.EXTRA_CONTEXT_URI)
+        val label = extras.getString(dev.lelonio.square.ui.EXTRA_CONTEXT_LABEL).orEmpty()
+        val account = SignedInStreams.sessionGeneration()
+        radioQueue.start(
+            request, seed,
+            load = {
+                if (station == null) container.youtubeBackend.radio(seed)
+                else kotlinx.coroutines.withTimeoutOrNull(3_000L) { container.youtubeBackend.radio(seed) }.orEmpty()
+            },
+            stillCurrent = {
+                player === owner && !OfflineMode.active.value && account == SignedInStreams.sessionGeneration() &&
+                    owner.currentMediaItemIndex == at && owner.currentMediaItem?.mediaId == seed &&
+                    owner.currentMediaItem?.mediaMetadata?.extras?.getLong(RadioQueue.EXTRA_REQUEST) == request
+            },
+            replaceUpcoming = { tracks ->
+                val upcoming = tracks.map {
+                    dev.lelonio.square.ui.QueueItems.toMediaItem(it, station, station != null, label)
+                }
+                owner.replaceMediaItems(at + 1, owner.mediaItemCount, upcoming)
+            },
+        )
+    }
 
     private val buttonsListener = object : androidx.media3.common.Player.Listener {
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            if (reason == androidx.media3.common.Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) fillRadio()
+        }
+
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) = redrawButtons()
 
         override fun onRepeatModeChanged(repeatMode: Int) = redrawButtons()
@@ -149,6 +189,9 @@ class PlaybackService : MediaLibraryService() {
             mediaItem: androidx.media3.common.MediaItem?,
             reason: Int,
         ) {
+            if (reason != androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                radioQueue.cancel()
+            }
             redrawButtons()
             releaseRepeatOne(mediaItem, reason)
             // A sleep timer set to the end of the track, at the moment the

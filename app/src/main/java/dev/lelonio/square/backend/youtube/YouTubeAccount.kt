@@ -32,6 +32,8 @@ class YouTubeAccount(context: Context) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
 
+    private val resumeStore = AudioResumeStore(context, prefs)
+
     /** The display name of the signed-in account, or null when signed out. */
     private val _accountName = MutableStateFlow(prefs.getString(KEY_NAME, null))
     val accountName: StateFlow<String?> = _accountName.asStateFlow()
@@ -71,18 +73,15 @@ class YouTubeAccount(context: Context) {
      * reads the wrong one.
      */
     private fun applyToInnerTube() {
-        YouTube.cookie = prefs.getString(KEY_COOKIE, null)
-        YouTube.visitorData = prefs.getString(KEY_VISITOR_DATA, null).orEmpty()
-        YouTube.dataSyncId = prefs.getString(KEY_DATA_SYNC_ID, null).orEmpty()
-        // Which of the account's channels is answering. Null is the personal
-        // one, which is what the cookie alone reads as.
-        YouTube.pageId = prefs.getString(KEY_PAGE_ID, null)
-        // Browsing as the account too, not only the library. InnerTube sends
-        // the cookie with a browse only when told to, and nothing told it: the
-        // home page was the one anybody in the country gets, with none of the
-        // account's own shelves (what it played lately, the mixes and albums
-        // made for it) that YouTube Music shows the same account.
-        YouTube.useLoginForBrowse = YouTube.cookie != null
+        val cookie = prefs.getString(KEY_COOKIE, null)
+        SignedInStreams.updateSession(if (cookie != null) resumeStore else null) {
+            YouTube.cookie = cookie
+            YouTube.visitorData = prefs.getString(KEY_VISITOR_DATA, null).orEmpty()
+            YouTube.dataSyncId = prefs.getString(KEY_DATA_SYNC_ID, null).orEmpty()
+            // A null page ID selects the personal channel.
+            YouTube.pageId = prefs.getString(KEY_PAGE_ID, null)
+            YouTube.useLoginForBrowse = cookie != null
+        }
     }
 
     /**
@@ -149,6 +148,7 @@ class YouTubeAccount(context: Context) {
 
     private fun applyChannel(pageId: String?, dataSyncId: String, name: String) {
         prefs.edit()
+            .remove(AudioResumeStore.KEY)
             .putString(KEY_PAGE_ID, pageId)
             .putString(KEY_DATA_SYNC_ID, dataSyncId)
             .putString(KEY_NAME, name)
@@ -163,6 +163,7 @@ class YouTubeAccount(context: Context) {
 
     fun save(cookie: String, visitorData: String, dataSyncId: String, name: String) {
         prefs.edit()
+            .remove(AudioResumeStore.KEY)
             .putString(KEY_COOKIE, cookie)
             .putString(KEY_VISITOR_DATA, visitorData)
             .putString(KEY_DATA_SYNC_ID, dataSyncId)
