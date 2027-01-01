@@ -91,6 +91,11 @@ private const val COVER_SONGS = 12
 
 private const val COUNT_OPENED_AFTER_MS = 750L
 
+// A failed YouTube song request can still leave artist or video hits. A retry
+// must be able to fetch songs even if the separate area check was inconclusive.
+internal fun SearchResults.canCacheSearch(backend: BackendId): Boolean =
+    !isEmpty && (backend != BackendId.YOUTUBE_MUSIC || tracks.isNotEmpty())
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     sealed interface UiState {
@@ -1983,17 +1988,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         loadingMore = false,
                         exhausted = results.isEmpty,
                     )
-                    // Show hits immediately. Leave restricted responses out of the
-                    // cache so a retry on a different network can fetch songs.
+                    if (results.canCacheSearch(backend.id)) searchCache[key] = asked to results
+                    // The optional area check only supplies a message for the visible results.
                     val unavailable = backend.id == BackendId.YOUTUBE_MUSIC && results.tracks.isEmpty() &&
                         !dev.lelonio.square.playback.OfflineMode.active.value && YouTubeAvailability.unavailableInArea()
                     currentCoroutineContext().ensureActive()
-                    if (unavailable) {
-                        if (_search.value.query == query && container.activeBackend == backend) {
-                            _search.value = _search.value.copy(youtubeAreaUnavailable = true)
-                        }
-                    } else if (!results.isEmpty) {
-                        searchCache[key] = asked to results
+                    if (unavailable && _search.value.query == query && container.activeBackend == backend) {
+                        _search.value = _search.value.copy(youtubeAreaUnavailable = true)
                     }
                 }
                 .onFailure {
