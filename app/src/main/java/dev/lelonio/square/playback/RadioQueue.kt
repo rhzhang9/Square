@@ -1,5 +1,6 @@
 package dev.lelonio.square.playback
 
+import dev.lelonio.square.backend.youtube.YouTubeBackend
 import dev.lelonio.square.data.CatalogTrack
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
@@ -39,7 +40,9 @@ internal class RadioQueue(private val scope: CoroutineScope) {
                 return@launch // The original queue is already playable.
             }
             ensureActive()
-            val upcoming = tracks.filterNot { it.uri == seed }
+            // Video searches and radio results can prefix the same ID differently.
+            val seedId = YouTubeBackend.videoIdOfUri(seed)
+            val upcoming = tracks.filterNot { YouTubeBackend.videoIdOfUri(it.uri) == seedId }
             if (request == counter.get() && upcoming.isNotEmpty() && stillCurrent()) replaceUpcoming(upcoming)
         }
     }

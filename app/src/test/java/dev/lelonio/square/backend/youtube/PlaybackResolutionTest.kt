@@ -43,7 +43,7 @@ class PlaybackResolutionTest {
         val info = StreamInfoEntry(now, 5, "old")
         assertEquals("old", info.onNetwork(network, now))
         assertNull(info.onNetwork(network, now + 3_600_000))
-        assertThrows(IOException::class.java) {
+        assertThrows(PlaybackNetworkChanged::class.java) {
             cache.getOrLoad(audio, remember = true) {
                 network = 6
                 "old"
@@ -54,6 +54,19 @@ class PlaybackResolutionTest {
         assertTrue(cache.prepareNext(audio) { "next" })
         assertNull(cache.takeNext(audio) { _, _ -> network = 7 })
         assertNull(cache.forPlayback(audio))
+    }
+
+    @Test
+    fun transportFailureDuringHandoffUsesTheBoundedRetryPath() {
+        val error = assertThrows(PlaybackNetworkChanged::class.java) {
+            cache.getOrLoad(audio) {
+                network = 6
+                throw SocketTimeoutException()
+            }
+        }
+        assertNull(cache.get(audio))
+        assertNotNull(YouTubePlaybackRecovery().schedule("song", 0, error, accountFailure = false))
+        assertEquals("current", cache.getOrLoad(audio) { "current" })
     }
 
     @Test

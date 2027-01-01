@@ -9,6 +9,9 @@ import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 internal const val PART_VIDEO = "video"
 internal const val PART_AUDIO = "audio"
 
+/** A route change can be retried by Media3 without involving the account UI. */
+internal class PlaybackNetworkChanged : IOException("Playback network changed")
+
 internal fun playbackKind(part: String?, video: Boolean): SignedInStreams.Kind = when {
     part == PART_VIDEO -> SignedInStreams.Kind.VIDEO
     part == PART_AUDIO -> SignedInStreams.Kind.VIDEO_AUDIO
@@ -176,11 +179,19 @@ internal class SignedStreamCache(private val network: () -> Long?, private val c
             current
         }
         val issuedAt = clock()
-        val url = load()
+        val url = try {
+            load()
+        } catch (failure: IOException) {
+            val current = scope()
+            if (current.session == startedIn.session && current.network != startedIn.network) {
+                throw PlaybackNetworkChanged()
+            }
+            throw failure
+        }
         synchronized(this) {
             val current = scope()
             if (startedIn.session != current.session) throw IOException("Playback session changed")
-            if (startedIn.network != null && current.network != startedIn.network) throw IOException("Playback network changed")
+            if (startedIn.network != null && current.network != startedIn.network) throw PlaybackNetworkChanged()
             startedIn.network?.let { remember(key, Entry(issuedAt, url), remember, it) }
         }
         return url

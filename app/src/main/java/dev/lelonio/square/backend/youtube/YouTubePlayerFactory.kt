@@ -491,6 +491,8 @@ private class YouTubeStreamResolver(
                     SignedInStreams.url(context, songId, kind, lowRate, remember = part == null && !video)
                 } catch (cancelled: InterruptedException) {
                     throw cancelled
+                } catch (changed: PlaybackNetworkChanged) {
+                    throw changed
                 } catch (refused: SignedInStreams.SignInRequired) {
                     throw refused
                 } catch (unavailable: YouTubeAvailability.Unavailable) {

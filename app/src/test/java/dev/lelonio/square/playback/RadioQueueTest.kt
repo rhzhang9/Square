@@ -36,6 +36,17 @@ class RadioQueueTest {
     }
 
     @Test
+    fun videoSelectionDoesNotRepeatAsTheFirstRadioTrack() = runBlocking {
+        val queue = RadioQueue(this)
+        val applied = mutableListOf<CatalogTrack>()
+        queue.start(RadioQueue.nextRequest(), "ytmusic:video:seed", { listOf(seed, next) }, { true }) {
+            applied.addAll(it)
+        }
+        yield()
+        assertEquals(listOf(next), applied)
+    }
+
+    @Test
     fun secondTapOnTheSameSongSupersedesEvenANonCooperativeLookup() = runBlocking {
         val queue = RadioQueue(this)
         val waiting = CompletableDeferred<Unit>()
