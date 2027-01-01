@@ -1045,6 +1045,14 @@ fun SquareApp(
 
     /** The Google sign-in web view, opened from the settings. */
     var showYouTubeLogin by remember { mutableStateOf(false) }
+    var webTrack by remember { mutableStateOf<String?>(null) }
+    fun openWebPlayer(id: String) {
+        if (dev.lelonio.square.backend.youtube.watchPage(id) == null) return
+        player?.pause()
+        if (player?.playbackState == Player.STATE_BUFFERING) player.stop()
+        dev.lelonio.square.backend.youtube.YouTubePlaybackNotice.clear()
+        webTrack = id
+    }
 
     // The open track menu, if any. Held here because the menu is drawn above
     // everything the app puts over its screens.
@@ -2652,9 +2660,9 @@ fun SquareApp(
                                     },
                                     contentPadding = listPadding,
                                     nowPlayingUri = playback.mediaId,
-                                    nowPlaying = playback.isPlaying,
+                                    nowPlaying = playback.wantsPlay,
                                     onTogglePlay = {
-                                        player?.let { if (it.isPlaying) it.pause() else it.play() }
+                                        player?.togglePlay()
                                     },
                                     // One route holds every detail page, so
                                     // back is the screen's own history first
@@ -3804,6 +3812,10 @@ fun SquareApp(
                                 positionMs = positionMs,
                                 videoFileId = videoFileId,
                                 videoMode = spotifyVideoOn,
+                                onOpenWebPlayer = playerState.mediaId?.takeIf {
+                                    backend == dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC &&
+                                        dev.lelonio.square.backend.youtube.watchPage(it) != null
+                                }?.let { id -> { openWebPlayer(id) } },
                                 onToggleVideo = {
                                     // Handed to the service, which swaps what
                                     // the session is playing: the video carries
@@ -4421,6 +4433,12 @@ fun SquareApp(
                             trackMenu = null
                             onPlay(listOf(menu.track), 0, null, false, "", 0L)
                         }
+                        if (dev.lelonio.square.backend.youtube.watchPage(menu.track.uri) != null) {
+                            TrackSheetAction(stringResource(R.string.youtube_web_play), PhosphorIcons.Regular.YoutubeLogo) {
+                                trackMenu = null
+                                openWebPlayer(menu.track.uri)
+                            }
+                        }
                         TrackSheetAction(stringResource(R.string.add_to_queue), PhosphorIcons.Regular.Queue) {
                             trackMenu = null
                             onEnqueue(menu.track)
@@ -4706,6 +4724,21 @@ fun SquareApp(
                 // Over everything, like the tutorial: it is Google's own sign-in
                 // page and half-covering it would be the wrong thing to do with
                 // a page someone is typing a password into.
+                if (backend == dev.lelonio.square.backend.BackendId.YOUTUBE_MUSIC && !showYouTubeLogin) {
+                    val webId = webTrack
+                    if (webId != null) {
+                        dev.lelonio.square.backend.youtube.OfficialPlayerPage(webId) { webTrack = null }
+                        LaunchedEffect(local.wantsPlay) {
+                            if (player?.playWhenReady == true) webTrack = null
+                        }
+                    } else {
+                        dev.lelonio.square.backend.youtube.YouTubePlaybackPrompt(
+                            mediaId = local.mediaId,
+                            wantsPlay = local.wantsPlay,
+                            trackTitle = local.title,
+                        )
+                    }
+                }
                 if (showYouTubeLogin) {
                     val account = remember(context) {
                         (context.applicationContext as dev.lelonio.square.SquareApplication)

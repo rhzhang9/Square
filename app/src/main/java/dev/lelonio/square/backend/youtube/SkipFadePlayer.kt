@@ -15,6 +15,22 @@ class SkipFadePlayer(
 
     private fun changing(change: () -> Unit) = fades.changeWith(fadeMs(), change)
 
+    // A restored queue and a failed item both wait in STATE_IDLE. Only a new
+    // play request should start loading again, including from the lock screen.
+    private fun prepareIfIdle() {
+        if (playbackState == Player.STATE_IDLE && currentMediaItem != null) prepare()
+    }
+
+    override fun play() {
+        prepareIfIdle()
+        super.play()
+    }
+
+    override fun setPlayWhenReady(playWhenReady: Boolean) {
+        if (playWhenReady) prepareIfIdle()
+        super.setPlayWhenReady(playWhenReady)
+    }
+
     override fun release() {
         fades.release()
         super.release()

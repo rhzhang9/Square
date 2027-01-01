@@ -55,6 +55,12 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Square">
 
+        <service
+            android:name=".scripting.IsolatedScriptService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":scripts" />
+
         <activity
             android:name=".playback.websdk.WebSdkActivity"
             android:exported="false"

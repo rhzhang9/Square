@@ -2,8 +2,9 @@ package dev.lelonio.square.backend.youtube
 
 import android.content.Context
 import androidx.javascriptengine.IsolateStartupParameters
-import androidx.javascriptengine.JavaScriptIsolate
 import androidx.javascriptengine.JavaScriptSandbox
+import dev.lelonio.square.scripting.LocalScriptRuntime
+import dev.lelonio.square.scripting.ScriptRuntime
 import java.io.File
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -41,7 +42,7 @@ object PlayerChallenges {
         .build()
 
     private var sandbox: JavaScriptSandbox? = null
-    private var isolate: JavaScriptIsolate? = null
+    private var isolate: ScriptRuntime? = null
 
     /** The player version the isolate has prepared; see [prepare]. */
     private var prepared: String? = null
@@ -103,7 +104,7 @@ object PlayerChallenges {
     }
 
     /** The solver's parse of [script], made once per version and kept in the engine. */
-    private fun prepare(engine: JavaScriptIsolate, script: Script) {
+    private fun prepare(engine: ScriptRuntime, script: Script) {
         if (prepared == script.id) return
         val started = android.os.SystemClock.elapsedRealtime()
         engine.evaluateJavaScriptAsync(
@@ -114,21 +115,43 @@ object PlayerChallenges {
         android.util.Log.i(TAG, "player ${script.id} prepared in ${android.os.SystemClock.elapsedRealtime() - started} ms")
     }
 
-    private fun isolate(context: Context): JavaScriptIsolate {
-        isolate?.let { return it }
-        if (!JavaScriptSandbox.isSupported()) error("this phone's WebView has no isolated JavaScript engine")
+    private fun newRuntime(context: Context): ScriptRuntime {
+        if (!JavaScriptSandbox.isSupported()) {
+            if (android.os.Build.VERSION.SDK_INT >= 29) return LocalScriptRuntime(context)
+            throw MissingPlaybackEngine()
+        }
         val box = sandbox ?: JavaScriptSandbox.createConnectedInstanceAsync(context.applicationContext)
             .get(CONNECT_TIMEOUT_S, TimeUnit.SECONDS)
             .also { sandbox = it }
         if (!box.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_EVALUATE_WITHOUT_TRANSACTION_LIMIT)) {
-            error("this phone's JavaScript engine cannot take a script the size of YouTube's player")
+            throw MissingPlaybackEngine()
         }
         val parameters = IsolateStartupParameters().apply {
             if (box.isFeatureSupported(JavaScriptSandbox.JS_FEATURE_ISOLATE_MAX_HEAP_SIZE)) {
                 maxHeapSizeBytes = MAX_HEAP_BYTES
             }
         }
-        val engine = box.createIsolate(parameters)
+        val platform = box.createIsolate(parameters)
+        return object : ScriptRuntime {
+            override fun evaluateJavaScriptAsync(source: String) = platform.evaluateJavaScriptAsync(source)
+            override fun close() = platform.close()
+        }
+    }
+
+    private fun isolate(context: Context): ScriptRuntime {
+        isolate?.let { return it }
+        val engine = newRuntime(context)
+        try {
+            initialize(context, engine)
+        } catch (failure: Throwable) {
+            runCatching { engine.close() }
+            throw failure
+        }
+        prepared = null
+        return engine.also { isolate = it }
+    }
+
+    private fun initialize(context: Context, engine: ScriptRuntime) {
         // The solver and the two libraries it is bundled with (meriyah, which
         // parses the script, and astring, which writes the lifted functions
         // back out). The core reads them as globals of those names.
@@ -137,8 +160,6 @@ object PlayerChallenges {
         engine.evaluateJavaScriptAsync(
             "$lib\n;var meriyah = lib.meriyah, astring = lib.astring;\n$core\n;globalThis.jsc = jsc; 'ok'",
         ).get(PREPARE_TIMEOUT_S, TimeUnit.SECONDS)
-        prepared = null
-        return engine.also { isolate = it }
     }
 
     /** Throws the engine away, so the next solve starts a fresh one; after a failure. */

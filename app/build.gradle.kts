@@ -117,6 +117,7 @@ android {
         debug {
             if (debugJniLibs != null) {
                 applicationIdSuffix = ".debug"
+                versionNameSuffix = "+fix4"
                 isDebuggable = false
             }
             isMinifyEnabled = false
@@ -194,6 +195,7 @@ android {
     }
 
     buildFeatures {
+        aidl = true
         compose = true
         // Off by default since AGP 8; SquareApplication reads BuildConfig.DEBUG.
         buildConfig = true
@@ -249,6 +251,14 @@ dependencies {
     // An isolated JavaScript engine, no page around it: runs the challenge
     // solver YouTube's signed-in streams need; see PlayerChallenges.
     implementation(libs.androidx.javascriptengine)
+    // Keep the project's Kotlin and coroutine versions. The local build
+    // can also use the same pinned AAR while Gradle is offline.
+    val quickJsAar = providers.gradleProperty("square.quickJsAar").orNull
+    if (debugJniLibs != null && quickJsAar != null) {
+        implementation(files(rootProject.file(quickJsAar)))
+    } else {
+        implementation("io.github.dokar3:quickjs-kt-android:1.1.5@aar") { isTransitive = false }
+    }
     implementation(libs.reorderable)
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.lifecycle.runtime.compose)

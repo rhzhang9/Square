@@ -364,7 +364,13 @@
     <string name="settings_group_help_summary">Community, discussions and problems</string>
     <string name="settings_group_permissions_summary">What the app asks Spotify for</string>
     <string name="youtube_sign_in_required">This song plays only when signed in to YouTube Music</string>
-    <string name="youtube_signed_in_unplayable">YouTube plays this song only to signed-in accounts, and Square cannot read it yet</string>
+    <string name="youtube_signed_in_unplayable">You are signed in, but Square could not play this track. The queue is paused. Try playing it on YouTube Music on the web.</string>
+    <string name="youtube_playback_failed">Playback failed. The queue is paused on this track. Please try again later.</string>
+    <string name="youtube_engine_missing">You are signed in. This WebView lacks the isolated script engine Square needs for playback. The queue is paused. You can open the YouTube Music website here.</string>
+    <string name="youtube_open_web">Open YouTube Music in Square</string>
+    <string name="youtube_web_play">Play on the web</string>
+    <string name="youtube_open_browser">Open in browser</string>
+    <string name="youtube_web_error">Could not open the player. Try again or open it in a browser.</string>
     <string name="page_app_summary">Language, bar, system and links</string>
     <string name="page_downloads">Downloads and storage</string>
     <string name="storage_cleanup">Cleaning up</string>

@@ -161,7 +161,7 @@ class MainActivity : ComponentActivity() {
 
         // Play and pause first, because that is the one control anybody
         // expects a floating video to have.
-        val playing = controller?.isPlaying == true
+        val playing = controller?.playWhenReady == true
         val transport = android.app.RemoteAction(
             android.graphics.drawable.Icon.createWithResource(
                 this,
@@ -210,7 +210,7 @@ class MainActivity : ComponentActivity() {
     private val listenRequest = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
             if (intent?.action == ACTION_TOGGLE) {
-                controller?.let { if (it.isPlaying) it.pause() else it.play() }
+                controller?.let { if (it.playWhenReady) it.pause() else it.play() }
                 return
             }
             if (intent?.action != ACTION_LISTEN) return
@@ -355,7 +355,7 @@ class MainActivity : ComponentActivity() {
                 // and the system only redraws it when the parameters are set
                 // again.
                 controller?.addListener(object : androidx.media3.common.Player.Listener {
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                         if (!inPictureInPicture) return
                         runCatching { setPictureInPictureParams(pipParams()) }
                     }

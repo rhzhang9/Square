@@ -1,5 +1,12 @@
 package dev.lelonio.square.backend.youtube
 
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import kotlinx.coroutines.flow.drop
 import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
@@ -12,11 +19,91 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import dev.lelonio.square.R
 import dev.lelonio.square.backend.PlaybackHost
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.StreamInfo
+
+/** Keep one retry budget at the player level, including for the two halves of a video. */
+@UnstableApi
+private object YouTubeLoadPolicy : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long = C.TIME_UNSET
+}
+
+@UnstableApi
+internal class YouTubePlaybackErrorListener(
+    private val player: Player,
+    private val context: Context,
+) : Player.Listener {
+    private val recovery = YouTubePlaybackRecovery()
+    private val handler = Handler(player.applicationLooper)
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        cancelRetries()
+        YouTubePlaybackNotice.clear()
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (playWhenReady) YouTubePlaybackNotice.clear() else cancelRetries()
+    }
+
+    override fun onPlayerErrorChanged(error: PlaybackException?) {
+        if (error == null) {
+            handler.removeCallbacksAndMessages(null)
+            recovery.errorCleared()
+        }
+    }
+
+    private fun cancelRetries() {
+        handler.removeCallbacksAndMessages(null)
+        recovery.reset()
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        SignedInStreams.forget()
+        handler.removeCallbacksAndMessages(null)
+        if (!player.playWhenReady) {
+            recovery.reset()
+            return
+        }
+        val id = player.currentMediaItem?.mediaId ?: return
+        val causes = generateSequence<Throwable>(error) { it.cause }
+        val accountError = causes.firstOrNull {
+            it is SignedInStreams.SignInRequired || it is SignedInStreams.Refused
+        }
+        val retry = recovery.schedule(id, player.currentMediaItemIndex, error, accountError != null)
+        if (retry != null) {
+            YouTubeStreams.forget(YouTubeBackend.videoIdOfUri(id))
+            android.util.Log.w("SquareYT", "Playback failed (${error.errorCodeName}), retry in ${retry.delayMs} ms")
+            handler.postDelayed({
+                if ((player as? ExoPlayer)?.isReleased == true || !player.playWhenReady) return@postDelayed
+                if (recovery.consume(retry, player.currentMediaItem?.mediaId, player.currentMediaItemIndex, player.playerError)) {
+                    // Prepare resumes at the current position, respecting playWhenReady.
+                    player.prepare()
+                }
+            }, retry.delayMs)
+            return
+        }
+
+        // An account failure can affect every item. Keep the queue where it is
+        // and wait for an explicit retry or a new selection.
+        player.pause()
+        when (accountError) {
+            is SignedInStreams.SignInRequired -> toast(R.string.youtube_sign_in_required)
+            is SignedInStreams.Refused -> YouTubePlaybackNotice.show(id, causes.any { it is MissingPlaybackEngine })
+            else -> toast(R.string.youtube_playback_failed)
+        }
+    }
+
+    private fun toast(message: Int) {
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
+    }
+}
 
 /**
  * Builds the ExoPlayer the YouTube Music backend plays through.
@@ -78,38 +165,7 @@ object YouTubePlayerFactory {
 
         return buildPlayer(true, mainSlot).let { exo ->
                 exo.addAnalyticsListener(Diagnostics)
-                // A song YouTube plays only to an account, with none signed in:
-                // said, and passed over, rather than left at --:-- with no word
-                // of why. See SignedInStreams.
-                exo.addListener(object : Player.Listener {
-                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                        // A signed-in address that failed is not handed out again.
-                        SignedInStreams.forget()
-                        val causes = generateSequence<Throwable>(error) { it.cause }.toList()
-                        val message = when {
-                            causes.any { it is SignedInStreams.SignInRequired } ->
-                                dev.lelonio.square.R.string.youtube_sign_in_required
-                            causes.any { it is SignedInStreams.Refused } ->
-                                dev.lelonio.square.R.string.youtube_signed_in_unplayable
-                            else -> {
-                                recover(exo, error)
-                                return
-                            }
-                        }
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            android.widget.Toast.makeText(
-                                host.context,
-                                host.context.getString(message),
-                                android.widget.Toast.LENGTH_LONG,
-                            ).show()
-                        }
-                        if (exo.hasNextMediaItem()) {
-                            exo.seekToNextMediaItem()
-                            exo.prepare()
-                            exo.play()
-                        }
-                    }
-                })
+                exo.addListener(YouTubePlaybackErrorListener(exo, host.context))
                 // Video for a video, sound for a song, as the queue moves.
                 exo.addListener(object : Player.Listener {
                     override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
@@ -121,7 +177,7 @@ object YouTubePlayerFactory {
                             ?.let { video -> SongCounterparts.known(video)?.let { retitle(exo, video, it) } }
                         // The next one asked for now, while this one plays.
                         val next = exo.nextMediaItemIndex
-                        if (next >= 0) {
+                        if (next >= 0 && exo.playWhenReady) {
                             exo.getMediaItemAt(next).mediaId
                                 .takeIf { it.startsWith(YouTubeBackend.URI_SCHEME) }
                                 ?.let(YouTubeStreams::prefetch)
@@ -167,50 +223,6 @@ object YouTubePlayerFactory {
      * address, so nothing reloads: only the name, the picture and the id the
      * rest of the app reads (lyrics, credits, likes) change.
      */
-    /** The song last picked up again after an error, and when, and how often. */
-    private var recovering: Triple<String, Long, Int>? = null
-
-    /**
-     * Picks the song up again where it stopped, after an error that was not
-     * about the account.
-     *
-     * Everything else used to be left as it was: a stream address that had
-     * expired, a 403 halfway through, a connection that dropped for a moment,
-     * and the player sat stopped in its error with the song half played until
-     * the listener came back and chose another. Asked again, with the addresses
-     * it had forgotten, almost every one of these plays on. One that fails
-     * [RETRIES] times in a row within [RETRY_WINDOW_MS] is passed over, as a
-     * song that cannot be played would be.
-     */
-    private fun recover(exo: ExoPlayer, error: androidx.media3.common.PlaybackException) {
-        val item = exo.currentMediaItem ?: return
-        val id = item.mediaId
-        if (!exo.playWhenReady) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        val last = recovering?.takeIf { it.first == id && now - it.second < RETRY_WINDOW_MS }
-        val attempt = (last?.third ?: 0) + 1
-        recovering = Triple(id, now, attempt)
-        YouTubeStreams.forget(YouTubeBackend.videoIdOfUri(id))
-        val at = exo.currentPosition
-        val index = exo.currentMediaItemIndex
-        android.util.Log.w("SquareYT", "playback failed (${error.errorCodeName}), try $attempt at ${at}ms")
-        android.os.Handler(exo.applicationLooper).postDelayed({
-            // Moved on in the meantime: nothing of this to pick up.
-            if (exo.currentMediaItem?.mediaId != id || exo.playerError == null) return@postDelayed
-            if (attempt > RETRIES) {
-                if (exo.hasNextMediaItem()) exo.seekToNextMediaItem() else return@postDelayed
-            } else {
-                exo.seekTo(index, at)
-            }
-            exo.prepare()
-            exo.play()
-        }, RETRY_DELAY_MS * attempt)
-    }
-
-    private const val RETRIES = 3
-    private const val RETRY_DELAY_MS = 1_500L
-    private const val RETRY_WINDOW_MS = 60_000L
-
     private fun retitle(player: ExoPlayer, video: String, song: com.metrolist.innertube.models.SongItem) {
         val listed = "${YouTubeBackend.TRACK_PREFIX}$video"
         for (index in 0 until player.mediaItemCount) {
@@ -401,7 +413,7 @@ private class YouTubeStreamResolver(
         } catch (refused: SignedInStreams.SignInRequired) {
             throw refused
         } catch (refused: Exception) {
-            android.util.Log.w("SquareYTSignedIn", "$id refused: ${refused.message}")
+            android.util.Log.w("SquareYTSignedIn", "Signed-in playback failed: ${refused.javaClass.simpleName}")
             throw SignedInStreams.Refused(id, refused)
         }
         dataSpec.withUri(android.net.Uri.parse(url))
@@ -534,6 +546,11 @@ private class VideoAwareSourceFactory(
 ) : androidx.media3.exoplayer.source.MediaSource.Factory by base {
 
     private val progressive = androidx.media3.exoplayer.source.ProgressiveMediaSource.Factory(dataSources)
+        .setLoadErrorHandlingPolicy(YouTubeLoadPolicy)
+
+    init {
+        base.setLoadErrorHandlingPolicy(YouTubeLoadPolicy)
+    }
 
     override fun createMediaSource(mediaItem: androidx.media3.common.MediaItem): androidx.media3.exoplayer.source.MediaSource {
         val given = mediaItem.localConfiguration?.uri?.toString() ?: return base.createMediaSource(mediaItem)

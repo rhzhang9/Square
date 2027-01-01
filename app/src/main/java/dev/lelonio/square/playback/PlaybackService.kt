@@ -2658,7 +2658,9 @@ class PlaybackService : MediaLibraryService() {
             saved.positionMs,
         )
         player.repeatMode = saved.repeatMode
-        player.prepare()
+        // Restoring a paused YouTube queue must not start another network
+        // request. SkipFadePlayer prepares it when the listener presses play.
+        if (playerKind != PlayerKind.YOUTUBE) player.prepare()
         android.util.Log.i(TAG, "restored ${saved.tracks.size} tracks at ${saved.index}")
     }
 

@@ -81,7 +81,7 @@ open class SquareWidget : AppWidgetProvider() {
                 when (action) {
                     ACTION_PREVIOUS -> controller?.seekToPrevious()
                     ACTION_NEXT -> controller?.seekToNext()
-                    ACTION_TOGGLE -> controller?.let { if (it.isPlaying) it.pause() else it.play() }
+                    ACTION_TOGGLE -> controller?.let { if (it.playWhenReady) it.pause() else it.play() }
                 }
             } finally {
                 controller?.release()
