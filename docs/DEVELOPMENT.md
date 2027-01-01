@@ -1,4 +1,4 @@
-# Developing Square
+# Developing Square HW
 
 Everything about building Square and finding your way around its code. For
 what the app does and how to install it, see the [README](../README.md).
@@ -58,27 +58,19 @@ ahead of the audio.
 
 ## Building
 
-Requirements:
+Use JDK 21, the Android SDK and Rust with cargo-ndk. The [CI toolchain](../.github/actions/setup/action.yml) lists the same SDK components.
 
-- Android Studio with SDK platform 35 and **NDK 28.2.13676358**
-- Rust ≥ 1.86 with the Android targets
-- `cargo-ndk`
-
-```bash
-rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-cargo install cargo-ndk
-sdkmanager --install "ndk;28.2.13676358"
+```sh
+rustup target add aarch64-linux-android armv7-linux-androideabi
+cargo install cargo-ndk --version 4.1.2 --locked
+sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
-Then:
-
-```bash
-./gradlew :app:assembleDebug
-```
-
-The `cargoBuild` task cross-compiles the core and copies the `.so` files into
-`app/src/main/jniLibs`. To iterate faster, cut `nativeAbis` in
-`app/build.gradle.kts` down to `arm64-v8a`.
+The default build targets arm64. Add `-Psquare.allAbis=true` to build 32-bit ARM
+and universal packages too. `cargoBuild` builds the Rust core from
+[`native/`](../native/). CMake builds the time-stretch library with Bungee.
+Use the [side-by-side guide](square-fix.md) to test Kotlin-only changes locally.
 
 ## Signing a release build
 

@@ -7,6 +7,11 @@ import org.junit.Test
 class UpdaterVersionTest {
     private fun newer(candidate: String, installed: String) = Updater.isNewer(candidate, installed)
 
+    @Test fun updatesComeFromTheFork() {
+        org.junit.Assert.assertEquals("rhzhang9/Square", Updater.REPO)
+        assertTrue(Updater.RELEASES_URL.startsWith("https://github.com/rhzhang9/Square/releases"))
+    }
+
     @Test fun releaseIsNewerThanItsBeta() = assertTrue(newer("2.11.0", "2.11.0-beta1"))
     @Test fun betaIsOlderThanItsRelease() = assertFalse(newer("2.11.0-beta1", "2.11.0"))
     @Test fun laterBetaIsNewer() = assertTrue(newer("2.11.0-beta2", "2.11.0-beta1"))

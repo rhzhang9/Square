@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hw_fork_title">Square HW</string>
+    <string name="hw_fork_credit">Square HW is an independent fork of Square, maintained by rhzhang9 under GPL-3.0-or-later. Lelonio created the original Square.</string>
+    <string name="hw_source_code">View Square HW source code</string>
+    <string name="hw_original_project">Original Square developer</string>
+    <string name="hw_repository">Square HW on GitHub</string>
+    <string name="hw_upstream_telegram">Original Square community on Telegram</string>
+    <string name="hw_upstream_discussions">Original Square discussions on GitHub</string>
+    <string name="hw_lyrics_credit">The lyrics view (LyricsView.kt) is a Compose port of Spicy Lyrics by @donutnotnut and remains under AGPL-3.0.</string>
+    <string name="hw_read_licences">Read bundled licence texts</string>
+    <string name="hw_licence_list">Licence files</string>
+    <string name="hw_licence_unavailable">Could not open the bundled licence text.</string>
+</resources>

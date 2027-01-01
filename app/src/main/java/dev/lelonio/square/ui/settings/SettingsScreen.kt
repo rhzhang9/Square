@@ -123,7 +123,6 @@ import com.adamglin.phosphoricons.regular.Trash
 import com.adamglin.phosphoricons.regular.HandHeart
 import com.adamglin.phosphoricons.regular.ChatsCircle
 import com.adamglin.phosphoricons.regular.TelegramLogo
-import com.adamglin.phosphoricons.regular.Bug
 import dev.lelonio.square.R
 import dev.lelonio.square.data.AppLanguages
 import dev.lelonio.square.backend.BackendId
@@ -974,8 +973,25 @@ fun SettingsScreen(
 
         if (shown == SettingsPage.App && "system" in openGroups) groupEnd(Group.SYSTEM)
 
+        if (shown == SettingsPage.About) item("fork") {
+            val uriHandler = LocalUriHandler.current
+            Section(stringResource(R.string.hw_fork_title)) {
+                Text(
+                    stringResource(R.string.hw_fork_credit),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkDim,
+                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp),
+                )
+                ActionRow(
+                    stringResource(R.string.hw_source_code),
+                    destructive = false,
+                    icon = PhosphorIcons.Regular.ArrowUpRight,
+                ) { uriHandler.openUri(HW_SOURCE_URL) }
+            }
+        }
+
         if (shown == SettingsPage.About) item("author") {
-            Section(stringResource(R.string.developed_by)) {
+            Section(stringResource(R.string.hw_original_project)) {
                 val uriHandler = LocalUriHandler.current
                 Row(
                     Modifier
@@ -1055,7 +1071,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    "Square ${BuildConfig.VERSION_NAME}",
+                    "${stringResource(R.string.app_name)} ${BuildConfig.VERSION_NAME}",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                 )
@@ -1089,29 +1105,27 @@ fun SettingsScreen(
 
         if (shown == SettingsPage.About) groupHeading(Group.HELP, open = "help" in openGroups) { toggleGroup("help") }
 
-        // Where to take a question, an idea or a problem. Beside the report,
-        // which is what a problem needs attached: the whole errand on one
-        // page, rather than a web address to go and find.
+        // The fork has no issue tracker. Identify the upstream community explicitly.
         if (shown == SettingsPage.About && "help" in openGroups) groupItem("help", Group.HELP) {
             val uriHandler = LocalUriHandler.current
             Section(stringResource(R.string.help_feedback)) {
                 ActionRow(
-                    stringResource(R.string.telegram_community),
+                    stringResource(R.string.hw_repository),
+                    destructive = false,
+                    icon = PhosphorIcons.Regular.ArrowUpRight,
+                ) { uriHandler.openUri(HW_REPOSITORY_URL) }
+                RowDivider()
+                ActionRow(
+                    stringResource(R.string.hw_upstream_telegram),
                     destructive = false,
                     icon = PhosphorIcons.Regular.TelegramLogo,
                 ) { uriHandler.openUri(TELEGRAM_COMMUNITY_URL) }
                 RowDivider()
                 ActionRow(
-                    stringResource(R.string.help_discussions),
+                    stringResource(R.string.hw_upstream_discussions),
                     destructive = false,
                     icon = PhosphorIcons.Regular.ChatsCircle,
                 ) { uriHandler.openUri(DISCUSSIONS_URL) }
-                RowDivider()
-                ActionRow(
-                    stringResource(R.string.help_report_problem),
-                    destructive = false,
-                    icon = PhosphorIcons.Regular.Bug,
-                ) { uriHandler.openUri(NEW_ISSUE_URL) }
             }
         }
 
@@ -2379,6 +2393,9 @@ private fun UpdateRow(onNeedsPermission: (Updater.State.Available) -> Unit) {
 @Composable
 private fun Licences() {
     var open by remember { mutableStateOf(false) }
+    var reading by remember { mutableStateOf(false) }
+
+    if (reading) BundledLicencesDialog(onClose = { reading = false })
 
     Column {
         Row(
@@ -2397,6 +2414,13 @@ private fun Licences() {
             )
         }
         if (open) {
+            ActionRow(stringResource(R.string.hw_read_licences), destructive = false) { reading = true }
+            Text(
+                stringResource(R.string.hw_lyrics_credit),
+                style = MaterialTheme.typography.bodySmall,
+                color = InkDim,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
+            )
             LICENCES.forEach { (what, licence) ->
                 Text(
                     "$what — $licence",
@@ -2967,12 +2991,29 @@ private val SCOPES = listOf(
 )
 
 private val LICENCES = listOf(
+    "Square / Square HW" to "GPL-3.0-or-later",
+    "QuickJS Kotlin (quickjs-kt)" to "Apache-2.0",
+    "QuickJS" to "MIT",
+    "c-vector" to "MIT",
+    "Instrument Serif" to "OFL-1.1",
+    "Inter" to "OFL-1.1",
+    "Roboto Flex" to "OFL-1.1",
+    "Metrolist (InnerTube)" to "GPL-3.0",
+    "NewPipeExtractor" to "GPL-3.0",
+    "liquid_glass_widgets" to "MIT",
+    "liquid_glass_renderer" to "MIT",
+    "Capsule" to "Apache-2.0",
+    "Rive Android" to "MIT",
+    "ebur128" to "MIT",
     "librespot" to "MIT",
     "Bungee" to "MPL-2.0",
+    "Eigen (Bungee)" to "MPL-2.0 and individual file licences",
+    "PFFFT / FFTPACK" to "UCAR",
+    "Jellyfin Media3 FFmpeg decoder" to "GPL-3.0",
     "AndroidLiquidGlass" to "Apache-2.0",
     "Phosphor Icons" to "MIT",
+    "Phosphor Icons for Compose Multiplatform" to "MIT",
     "Coil" to "Apache-2.0",
-    "Spicy Lyrics" to "AGPL-3.0",
     "OkHttp / Retrofit" to "Apache-2.0",
     "yt-dlp ejs" to "Unlicense",
     "meriyah" to "ISC",
@@ -2988,4 +3029,5 @@ private const val GITHUB_URL = "https://github.com/Lelonio"
 private const val KOFI_URL = "https://ko-fi.com/lelonio"
 private const val DISCUSSIONS_URL = "https://github.com/Lelonio/Square/discussions"
 private const val TELEGRAM_COMMUNITY_URL = "https://t.me/+SAOhZ4HTFpMwNDJk"
-private const val NEW_ISSUE_URL = "https://github.com/Lelonio/Square/issues/new/choose"
+private const val HW_REPOSITORY_URL = "https://github.com/rhzhang9/Square"
+private const val HW_SOURCE_URL = "$HW_REPOSITORY_URL/tree/dev/square-fix"

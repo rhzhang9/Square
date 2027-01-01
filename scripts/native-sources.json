@@ -1,0 +1,84 @@
+{
+  "gcc-14_14.2.0-19.debian.tar.xz": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/gcc-14_14.2.0-19.debian.tar.xz",
+    "sha256": "31cbab4bafa48aa1c540497bd8098cbcf98e673778f927651ed944709f687781"
+  },
+  "gcc-14_14.2.0-19.dsc": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/gcc-14_14.2.0-19.dsc",
+    "sha256": "7db1e202cce66617e9134a662c877a3a773de5b612fd52179815877e0ecfb847"
+  },
+  "gcc-14_14.2.0.orig.tar.gz": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/gcc-14_14.2.0.orig.tar.gz",
+    "sha256": "e162a5ef3f0077ecae598c6556908d2ab80841532df3398072a96a6df6e6aa29"
+  },
+  "glibc_2.41-12+deb13u5.debian.tar.xz": {
+    "url": "https://deb.debian.org/debian/pool/main/g/glibc/glibc_2.41-12+deb13u5.debian.tar.xz",
+    "sha256": "9f2cc9eaafec40954c7120e593376d6c964f531d596005529409dbaffdba16a6"
+  },
+  "glibc_2.41-12+deb13u5.dsc": {
+    "url": "https://deb.debian.org/debian/pool/main/g/glibc/glibc_2.41-12+deb13u5.dsc",
+    "sha256": "eba607a62d96947f8b7dbef8606d2e0c87f115393105bcf0f5bc1cee882a1e63"
+  },
+  "glibc_2.41.orig.tar.xz": {
+    "url": "https://deb.debian.org/debian/pool/main/g/glibc/glibc_2.41.orig.tar.xz",
+    "sha256": "f24aa441021121a79266f0d75242706cab8843a47901fefe74527491807f1998"
+  },
+  "libatomic1_14.2.0-19_arm64.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libatomic1_14.2.0-19_arm64.deb",
+    "sha256": "7ccff90234484bf21ae5ecb79d25b6a84b2f4038f65dd139085b2e3a937cd8dc",
+    "libraries": {
+      "libsqatomic.so": {
+        "path": "./usr/lib/aarch64-linux-gnu/libatomic.so.1.2.0",
+        "debian_sha256": "6465c95aef505776652e9caf582d54c67b8e6314ae5a26973bd188b8f5d56c8e",
+        "repository_sha256": "6465c95aef505776652e9caf582d54c67b8e6314ae5a26973bd188b8f5d56c8e"
+      }
+    }
+  },
+  "libc6_2.41-12+deb13u5_arm64.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12+deb13u5_arm64.deb",
+    "sha256": "0966fc3da1a26cc57647c68b5736f791b6e7eb498173a7993f63b6c89b4ed4f5",
+    "libraries": {
+      "libsqld.so": {
+        "path": "./usr/lib/aarch64-linux-gnu/ld-linux-aarch64.so.1",
+        "debian_sha256": "8839358cf3489b3399256c8ad6daff5147e61023cc3dd584966dfb3eb1928035",
+        "repository_sha256": "97a18c8e2e08769a40107c2457a2d608e590d1de579df89ba2e311df9bb90b1f"
+      },
+      "libsqc.so": {
+        "path": "./usr/lib/aarch64-linux-gnu/libc.so.6",
+        "debian_sha256": "8ca3645e66bacafe8f1f0d3a1919ec2b1f3931ec99015beec432a88ec5a4704e",
+        "repository_sha256": "c56d90fb403146ec0a7302572fbc8a0f187f31ea5db1245803b458f4974cab26"
+      },
+      "libsqdl.so": {
+        "path": "./usr/lib/aarch64-linux-gnu/libdl.so.2",
+        "debian_sha256": "8023ba7cb6ecabb57d1910ecd24ce347cba5653d1b547d9c7950301ed59716ca",
+        "repository_sha256": "8023ba7cb6ecabb57d1910ecd24ce347cba5653d1b547d9c7950301ed59716ca"
+      },
+      "libsqm.so": {
+        "path": "./usr/lib/aarch64-linux-gnu/libm.so.6",
+        "debian_sha256": "a8afb2d1f4a0c5e14c0fc82f794ec839eafe29738907aa92895410f57630bbe2",
+        "repository_sha256": "a8afb2d1f4a0c5e14c0fc82f794ec839eafe29738907aa92895410f57630bbe2"
+      },
+      "libsqpthread.so": {
+        "path": "./usr/lib/aarch64-linux-gnu/libpthread.so.0",
+        "debian_sha256": "b4f0bcbb029e42861545757592356a490d87ef42cfa8a7f2d4295846e42698b5",
+        "repository_sha256": "b4f0bcbb029e42861545757592356a490d87ef42cfa8a7f2d4295846e42698b5"
+      },
+      "libsqrt.so": {
+        "path": "./usr/lib/aarch64-linux-gnu/librt.so.1",
+        "debian_sha256": "a4b07c4b8bf45da4ec97170e6cd15097c42af1f94124a9ab251551a9a0a79556",
+        "repository_sha256": "a4b07c4b8bf45da4ec97170e6cd15097c42af1f94124a9ab251551a9a0a79556"
+      }
+    }
+  },
+  "libgcc-s1_14.2.0-19_arm64.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb",
+    "sha256": "1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851",
+    "libraries": {
+      "libsqgcc.so": {
+        "path": "./usr/lib/aarch64-linux-gnu/libgcc_s.so.1",
+        "debian_sha256": "9a146967dc38c3820c5dc21c3209812655f66b6551264072b187bd0e787947e0",
+        "repository_sha256": "9a146967dc38c3820c5dc21c3209812655f66b6551264072b187bd0e787947e0"
+      }
+    }
+  }
+}

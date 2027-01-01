@@ -1,4 +1,4 @@
-name: Release
+name: Square HW release
 
 # A tag like v2.2.4 builds the signed APKs and leaves them on a draft release:
 # one per ABI and a universal one.
@@ -64,54 +64,58 @@ jobs:
         # Every ABI and the universal APK: see allAbis in app/build.gradle.kts.
         run: ./gradlew :app:assembleRelease -Psquare.allAbis=true --stacktrace
 
-      # Without the right key an update does not install over the app people
-      # already have, and the build would not say so: a missing keystore falls
-      # back to the debug key. So the certificate is checked against the one
-      # every release so far has carried.
-      #
-      # The apksigner is the one from the build-tools the setup installs, not
-      # whichever is newest on the runner, and what it prints is shown: a
-      # certificate is public, anyone can read it off the APK, and the first
-      # run failed here with nothing to go on.
-      #
-      # Every split is checked, and copied under the name the app's updater
-      # looks for: it picks the one naming the phone's ABI, then "universal".
-      - name: Check the signature
+      - name: Check the fork signing certificate and notices
+        env:
+          EXPECTED_SHA256: ${{ vars.SQUARE_HW_CERT_SHA256 }}
+          VERSION: ${{ steps.version.outputs.name }}
         run: |
-          set -o pipefail
+          set -euo pipefail
+          if ! [[ "$EXPECTED_SHA256" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "::error::Set SQUARE_HW_CERT_SHA256 to the fork signing certificate SHA-256 in hex"
+            exit 1
+          fi
           for abi in arm64-v8a armeabi-v7a universal; do
-            apk=app/build/outputs/apk/release/app-$abi-release.apk
+            apk="app/build/outputs/apk/release/app-$abi-release.apk"
             certs=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk")
-            echo "$certs"
-            digest=$(echo "$certs" | sed -n 's/^Signer.*certificate SHA-256 digest: //p' | head -n 1)
-            if [ "$digest" != "9f3469d5049fa93e6b63effd1ad10a1913c9a65b0f7c9a5f2f770cd8ea27cf0c" ]; then
-              echo "::error::$abi signed with ${digest:-nothing}, not the release key"
+            digest=$(echo "$certs" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            if [ "$digest" != "${EXPECTED_SHA256,,}" ]; then
+              echo "::error::Unexpected certificate for $abi"
               exit 1
             fi
-            cp "$apk" "square-${{ steps.version.outputs.name }}-$abi.apk"
+            python3 scripts/check-notices.py "$apk"
+            cp "$apk" "square-hw-$VERSION-$abi.apk"
           done
+
+      - name: Collect source inputs from this revision
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          python3 scripts/collect-release-sources.py "$RUNNER_TEMP/source-cache" --bundle "square-hw-$VERSION-sources.zip"
 
       - name: Draft release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
-        # arm64 first, and on its own: the updater in 2.4.2 and earlier takes
-        # the first APK it finds, every phone that has one of those is 64-bit,
-        # and gh uploads several files at once in no fixed order.
+          VERSION: ${{ steps.version.outputs.name }}
         run: |
-          name="square-${{ steps.version.outputs.name }}"
-          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "$name-arm64-v8a.apk" --clobber
+          set -euo pipefail
+          name="square-hw-$VERSION"
+          assets=("$name-sources.zip" "$name-arm64-v8a.apk" "$name-armeabi-v7a.apk" "$name-universal.apk")
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "$name-arm64-v8a.apk" --draft \
-              --title "${{ steps.version.outputs.name }}" --notes ""
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" --draft --verify-tag \
+              --repo "$GITHUB_REPOSITORY" --title "Square HW $VERSION" \
+              --notes "Source for $GITHUB_SHA and third-party inputs are in $name-sources.zip below. See https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/THIRD_PARTY.md for licence and build details."
           fi
-          gh release upload "$GITHUB_REF_NAME" "$name-armeabi-v7a.apk" "$name-universal.apk" --clobber
 
       - uses: actions/upload-artifact@v7
         if: github.ref_type != 'tag'
         with:
-          name: square-${{ steps.version.outputs.name }}-signed
-          path: square-${{ steps.version.outputs.name }}-*.apk
+          name: square-hw-${{ steps.version.outputs.name }}-signed
+          path: |
+            square-hw-${{ steps.version.outputs.name }}-*.apk
+            square-hw-${{ steps.version.outputs.name }}-sources.zip
           retention-days: 7
           if-no-files-found: error
