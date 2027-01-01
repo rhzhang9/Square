@@ -523,6 +523,7 @@
     <string name="offline_banner_slow">Offline — the connection is worse than your downloads</string>
     <string name="offline_banner_no_network">Offline — no connection</string>
     <string name="search_offline">Search needs a connection.</string>
+    <string name="youtube_search_failed">YouTube Music search failed. Check your connection and try again.</string>
     <string name="go_online">Go online</string>
     <string name="offline_retrying">Trying…</string>
     <string name="radio_of">Radio of %1$s</string>

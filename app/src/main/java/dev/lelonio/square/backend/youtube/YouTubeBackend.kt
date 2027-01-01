@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.withContext
 import com.metrolist.innertube.YouTube
+import com.metrolist.innertube.YouTube.SearchFilter
 import com.metrolist.innertube.models.AlbumItem
 import com.metrolist.innertube.models.ArtistItem
 import com.metrolist.innertube.models.EpisodeItem
@@ -88,14 +89,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
         _authState.value = ANONYMOUS
     }
 
-    /**
-     * Songs, albums, artists and playlists, in four calls.
-     *
-     * InnerTube filters a search to one kind at a time, so the four rows the
-     * UI shows are four requests. Run together rather than one after another:
-     * serially this is the slowest thing on the screen, and they do not depend
-     * on each other.
-     */
+    /** Each YouTube Music category is a separate, concurrent request. */
     override suspend fun search(
         query: String,
         labels: SearchLabels,
@@ -109,22 +103,10 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
             if (offset > 0) return@withContext SearchResults()
             val trimmed = query.trim()
 
-            coroutineScope {
-                val songs = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_SONG) }
-                val albums = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_ALBUM) }
-                val artists = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_ARTIST) }
-                val playlists = async {
-                    searchItems(trimmed, YouTube.SearchFilter.FILTER_COMMUNITY_PLAYLIST)
-                }
-                // Videos of every kind YouTube Music has: music videos, and the
-                // uploads people listen to rather than watch (ASMR, sessions).
-                val videos = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_VIDEO) }
-                val podcasts = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_PODCAST) }
-                val episodes = async { searchItems(trimmed, YouTube.SearchFilter.FILTER_EPISODE) }
-
+            searchCategories { YouTube.search(trimmed, it) }.let { items ->
                 SearchResults(
-                    tracks = songs.await().filterIsInstance<SongItem>().map(::toCatalogTrack),
-                    albums = albums.await().filterIsInstance<AlbumItem>().map { album ->
+                    tracks = items.getValue(SearchFilter.FILTER_SONG).filterIsInstance<SongItem>().map(::toCatalogTrack),
+                    albums = items.getValue(SearchFilter.FILTER_ALBUM).filterIsInstance<AlbumItem>().map { album ->
                         SearchItem(
                             uri = "$PLAYLIST_PREFIX${album.playlistId}",
                             title = album.title,
@@ -133,7 +115,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                             artworkUrl = album.thumbnail.atSize(COVER_SIZE),
                         )
                     },
-                    artists = artists.await().filterIsInstance<ArtistItem>().map { artist ->
+                    artists = items.getValue(SearchFilter.FILTER_ARTIST).filterIsInstance<ArtistItem>().map { artist ->
                         SearchItem(
                             uri = "$ARTIST_PREFIX${artist.id}",
                             title = artist.title,
@@ -141,8 +123,8 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                             artworkUrl = artist.thumbnail?.atSize(COVER_SIZE),
                         )
                     },
-                    videos = videos.await().filterIsInstance<SongItem>().map(::toVideoTrack),
-                    playlists = playlists.await().filterIsInstance<PlaylistItem>().map { playlist ->
+                    videos = items.getValue(SearchFilter.FILTER_VIDEO).filterIsInstance<SongItem>().map(::toVideoTrack),
+                    playlists = items.getValue(SearchFilter.FILTER_COMMUNITY_PLAYLIST).filterIsInstance<PlaylistItem>().map { playlist ->
                         SearchItem(
                             uri = "$PLAYLIST_PREFIX${playlist.id}",
                             title = playlist.title,
@@ -150,7 +132,7 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                             artworkUrl = playlist.thumbnail?.atSize(COVER_SIZE),
                         )
                     },
-                    podcasts = podcasts.await().filterIsInstance<PodcastItem>().mapNotNull { show ->
+                    podcasts = items.getValue(SearchFilter.FILTER_PODCAST).filterIsInstance<PodcastItem>().mapNotNull { show ->
                         val tile = toCatalogPlaylist(show) ?: return@mapNotNull null
                         SearchItem(
                             uri = tile.uri,
@@ -159,16 +141,10 @@ class YouTubeBackend(private val account: YouTubeAccount) : MusicBackend {
                             artworkUrl = tile.artworkUrl,
                         )
                     },
-                    episodes = episodes.await().filterIsInstance<EpisodeItem>().map(::toCatalogTrack),
+                    episodes = items.getValue(SearchFilter.FILTER_EPISODE).filterIsInstance<EpisodeItem>().map(::toCatalogTrack),
                 )
             }
         }
-
-    /** One filtered search, with a failure treated as "nothing of this kind". */
-    private suspend fun searchItems(query: String, filter: YouTube.SearchFilter): List<YTItem> =
-        YouTube.search(query, filter)
-            .map { it.items }
-            .getOrDefault(emptyList())
 
     /**
      * The account's own playlists — empty until someone has signed in.

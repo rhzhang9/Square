@@ -12,6 +12,7 @@ import dev.lelonio.square.backend.BackendId
 import dev.lelonio.square.backend.HomeChip
 import dev.lelonio.square.backend.HomeRow
 import dev.lelonio.square.backend.SearchLabels
+import dev.lelonio.square.backend.youtube.YouTubeSearchException
 import dev.lelonio.square.R
 import dev.lelonio.square.data.Catalog
 import dev.lelonio.square.data.SpotifyApi
@@ -1989,7 +1990,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     // on its way.
                     if (it is kotlinx.coroutines.CancellationException) throw it
                     android.util.Log.e(TAG, "search failed: ${chain(it)}", it)
-                    _search.value = _search.value.copy(loading = false, error = describe(it))
+                    val message = if (it is YouTubeSearchException) {
+                        string(R.string.youtube_search_failed)
+                    } else describe(it)
+                    _search.value = _search.value.copy(loading = false, error = message)
                 }
         }
     }

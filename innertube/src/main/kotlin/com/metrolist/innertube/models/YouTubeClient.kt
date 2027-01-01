@@ -36,7 +36,9 @@ data class YouTubeClient(
             deviceMake = deviceMake,
             deviceModel = deviceModel,
             androidSdkVersion = androidSdkVersion,
-            gl = locale.gl,
+            // Music rejects gl=CN with HTTP 400. Leave the region
+            // to the service in that case. InnerTube omits null JSON fields.
+            gl = locale.gl.takeUnless { clientName == "WEB_REMIX" && it.equals("CN", ignoreCase = true) },
             hl = locale.hl,
             visitorData = visitorData
         ),
