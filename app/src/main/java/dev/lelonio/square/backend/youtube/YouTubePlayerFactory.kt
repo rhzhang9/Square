@@ -125,6 +125,11 @@ internal class YouTubePlaybackErrorListener(
 object YouTubePlayerFactory {
 
     fun create(host: PlaybackHost): Player {
+        val app = host.context.applicationContext
+        CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            if (SignedInStreams.available) PlayerChallenges.warmFromDisk(app)
+        }
+
         fun loadControl() = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 30_000,
