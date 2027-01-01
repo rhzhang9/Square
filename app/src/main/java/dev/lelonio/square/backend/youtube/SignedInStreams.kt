@@ -65,15 +65,21 @@ object SignedInStreams {
 
     fun forget(videoId: String) = urls.forget(videoId)
 
-    fun sessionChanged() = urls.changeSession()
+    internal fun sessionChanged(store: AudioResumeStore? = null) = urls.changeSession(store)
 
     fun cached(videoId: String, kind: Kind, lowRate: Boolean): String? =
-        if (available) urls.get(SignedStreamCache.Key(videoId, kind, lowRate)) else null
+        if (available) urls.forPlayback(SignedStreamCache.Key(videoId, kind, lowRate)) else null
 
     /** The URL of [kind] for [videoId], as the signed-in account; blocking. */
-    fun url(context: android.content.Context, videoId: String, kind: Kind, lowRate: Boolean): String {
+    fun url(
+        context: android.content.Context,
+        videoId: String,
+        kind: Kind,
+        lowRate: Boolean,
+        remember: Boolean = false,
+    ): String {
         if (!available) throw SignInRequired(videoId)
-        return urls.getOrLoad(SignedStreamCache.Key(videoId, kind, lowRate)) {
+        return urls.getOrLoad(SignedStreamCache.Key(videoId, kind, lowRate), remember) {
             loadUrl(context, videoId, kind, lowRate)
         }
     }

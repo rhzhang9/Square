@@ -61,6 +61,20 @@ Before distributing APKs, follow the [release source checklist](../THIRD_PARTY.m
 
 ### Diagnose playback timing
 
+On devices using the isolated QuickJS service, opening the signed-in
+YouTube player can prepare the previously cached script on a worker. This
+does not contact a music endpoint. The regular version check still runs
+when needed. On the first use there may be no script to prepare.
+
+The encrypted account preferences can hold one temporary audio URL for a
+cold restart. Reuse requires the same account and channel, device boot,
+Android network handle, track and quality within 15 minutes. The server
+still checks the request. Changing accounts or channels, signing out, or a
+failed read invalidates the saved address. No audio is stored by this cache.
+
+The app checks the public YouTube Music homepage only to diagnose missing
+tracks or a playback refusal. That check sends no account or track details.
+
 Use filtered device logs while testing a local build.
 
 ```sh

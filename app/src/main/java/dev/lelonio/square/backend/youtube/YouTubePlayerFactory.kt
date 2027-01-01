@@ -460,7 +460,7 @@ private class YouTubeStreamResolver(
                 route = "account"
                 android.util.Log.i("SquareYT", "anonymous fallback afterMs=${android.os.SystemClock.elapsedRealtime() - started}")
                 try {
-                    SignedInStreams.url(context, songId, kind, lowRate)
+                    SignedInStreams.url(context, songId, kind, lowRate, remember = part == null && !video)
                 } catch (refused: SignedInStreams.SignInRequired) {
                     throw refused
                 } catch (unavailable: YouTubeAvailability.Unavailable) {

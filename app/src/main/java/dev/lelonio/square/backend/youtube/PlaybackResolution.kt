@@ -34,7 +34,7 @@ internal fun resolvePlaybackUrl(
     }
 }
 
-/** Memory only. Never use credentials as keys or hold the lock across a network call. */
+/** Never use credentials as keys or hold the lock across a network call. */
 internal class SignedStreamCache(private val clock: () -> Long) {
     data class Key(val id: String, val kind: SignedInStreams.Kind, val lowRate: Boolean)
 
@@ -42,6 +42,10 @@ internal class SignedStreamCache(private val clock: () -> Long) {
 
     private val entries = linkedMapOf<Key, Entry>()
     private var session = 0L
+    private var resume: AudioResumeStore? = null
+
+    @Synchronized
+    fun forPlayback(key: Key): String? = get(key) ?: resume?.restore(key, clock())
 
     @Synchronized
     fun get(key: Key): String? {
@@ -51,7 +55,7 @@ internal class SignedStreamCache(private val clock: () -> Long) {
         return null
     }
 
-    fun getOrLoad(key: Key, load: () -> String): String {
+    fun getOrLoad(key: Key, remember: Boolean = false, load: () -> String): String {
         val startedIn = synchronized(this) {
             get(key)?.let { return it }
             session
@@ -61,6 +65,7 @@ internal class SignedStreamCache(private val clock: () -> Long) {
         synchronized(this) {
             if (startedIn != session) throw IOException("Playback session changed")
             entries[key] = Entry(issuedAt, url)
+            if (remember) resume?.save(key, url, issuedAt)
             if (entries.size > 64) entries.remove(entries.keys.first())
         }
         return url
@@ -69,12 +74,15 @@ internal class SignedStreamCache(private val clock: () -> Long) {
     @Synchronized
     fun forget(id: String) {
         entries.keys.removeAll { it.id == id }
+        resume?.clear(id)
     }
 
     @Synchronized
-    fun changeSession() {
+    fun changeSession(store: AudioResumeStore? = null) {
         session++
         entries.clear()
+        resume?.clear()
+        resume = store
     }
 
     private companion object {

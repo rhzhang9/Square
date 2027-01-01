@@ -19,6 +19,24 @@ class PlaybackResolutionTest {
     private val unavailable = ContentNotAvailableException("Got error UNPLAYABLE: \"This video is not available\"")
 
     @Test
+    fun coldResumeIsShortLivedAndBoundToTheSameNetworkBootAndAudioFormat() {
+        val url = "https://test.googlevideo.com/example"
+        val resume = AudioResume("song", false, url, 10L, 2, 5L)
+        val json = kotlinx.serialization.json.Json
+        val restored = json.decodeFromString(AudioResume.serializer(), json.encodeToString(AudioResume.serializer(), resume))
+        assertFalse(restored.expired(100, 2, 5))
+        assertTrue(restored.expired(900_010, 2, 5))
+        assertTrue(restored.expired(0, 2, 5))
+        assertTrue(restored.expired(100, 3, 5))
+        assertTrue(restored.expired(100, 2, 6))
+        assertEquals(url, restored.address(audio))
+        assertNull(restored.address(audio.copy(lowRate = true)))
+        assertNull(restored.address(audio.copy(id = "other")))
+        assertNull(restored.address(audio.copy(kind = SignedInStreams.Kind.VIDEO)))
+        assertNull(AudioResume("song", false, "https://unrelated.example", 10, 2, 5).address(audio))
+    }
+
+    @Test
     fun emptyResultsOrAnUnplayableSongDoNotEstablishServiceUnavailability() {
         assertTrue(YouTubeAvailability.hasAreaNotice("<title>YouTube Music is not available in your area</title>"))
         assertFalse(YouTubeAvailability.hasAreaNotice("<title>YouTube Music</title>"))

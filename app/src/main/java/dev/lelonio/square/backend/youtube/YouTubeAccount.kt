@@ -32,6 +32,8 @@ class YouTubeAccount(context: Context) {
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
     )
 
+    private val resumeStore = AudioResumeStore(context, prefs)
+
     /** The display name of the signed-in account, or null when signed out. */
     private val _accountName = MutableStateFlow(prefs.getString(KEY_NAME, null))
     val accountName: StateFlow<String?> = _accountName.asStateFlow()
@@ -83,7 +85,7 @@ class YouTubeAccount(context: Context) {
         // account's own shelves (what it played lately, the mixes and albums
         // made for it) that YouTube Music shows the same account.
         YouTube.useLoginForBrowse = YouTube.cookie != null
-        SignedInStreams.sessionChanged()
+        SignedInStreams.sessionChanged(if (YouTube.cookie != null) resumeStore else null)
     }
 
     /**
@@ -150,6 +152,7 @@ class YouTubeAccount(context: Context) {
 
     private fun applyChannel(pageId: String?, dataSyncId: String, name: String) {
         prefs.edit()
+            .remove(AudioResumeStore.KEY)
             .putString(KEY_PAGE_ID, pageId)
             .putString(KEY_DATA_SYNC_ID, dataSyncId)
             .putString(KEY_NAME, name)
@@ -164,6 +167,7 @@ class YouTubeAccount(context: Context) {
 
     fun save(cookie: String, visitorData: String, dataSyncId: String, name: String) {
         prefs.edit()
+            .remove(AudioResumeStore.KEY)
             .putString(KEY_COOKIE, cookie)
             .putString(KEY_VISITOR_DATA, visitorData)
             .putString(KEY_DATA_SYNC_ID, dataSyncId)
