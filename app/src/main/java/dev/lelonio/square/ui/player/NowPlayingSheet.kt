@@ -175,6 +175,12 @@ fun NowPlayingSheet(
                 Box(
                     Modifier.fillMaxSize().graphicsLayer {
                         val f = progress.value.coerceIn(0f, 1f)
+                        // Reuse the composed player surface while only its position changes.
+                        compositingStrategy = if (f > 0.001f && f < AT_REST) {
+                            androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+                        } else {
+                            androidx.compose.ui.graphics.CompositingStrategy.Auto
+                        }
                         translationY = size.height * (1f - f)
                         alpha = if (f <= 0.001f) 0f else 1f
                     }.drawBehind { drawRect(PlayerMorph.tone) },
